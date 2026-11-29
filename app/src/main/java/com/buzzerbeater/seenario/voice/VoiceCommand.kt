@@ -25,5 +25,9 @@ enum class VoiceCommand {
     POWER_SAVE_ON,
     /** 절전 모드 끄기. */
     POWER_SAVE_OFF,
+    /** 사용법 듣기("사용법", "도움말", "사용 설명"). 핵심 조작만 짧게. */
+    USAGE,
+    /** 자세한 사용법 듣기("자세한 사용법"). 질문, 모드 설명, 말로 하는 명령 같은 심화 내용. */
+    USAGE_DETAILED,
     UNKNOWN,
 }

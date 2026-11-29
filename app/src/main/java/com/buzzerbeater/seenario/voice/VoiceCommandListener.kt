@@ -34,6 +34,12 @@ interface VoiceCommandListener {
     /** "소리 켜": 마지막으로 쓴 모드(없으면 환경음)로 켠다. */
     fun onSoundOnRequested() {}
 
+    /** "사용법" / "도움말" / "사용 설명": 사용법을 읽고 화면에 띄운다. */
+    fun onUsageRequested() {}
+
+    /** "자세한 사용법": 심화 내용을 읽고 화면에 사용법을 띄운다. */
+    fun onDetailedUsageRequested() {}
+
     /** "설정 열어줘". */
     fun onOpenSettingsRequested() {}
 

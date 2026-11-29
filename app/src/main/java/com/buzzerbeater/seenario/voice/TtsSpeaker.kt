@@ -17,6 +17,10 @@ import java.util.Locale
  *
  * TalkBack이 말하는 중이면 멈춰 달라고 요청하고, 조용해진 뒤에(최대 [MAX_TALKBACK_WAIT_MS]) 말해서
  * 두 목소리가 겹치지 않게 한다. 예: 홈 화면 날씨 위젯을 TalkBack이 길게 읽는 중에 앱을 실행한 경우.
+ *
+ * 말하는 도중에 TalkBack이 말을 시작하면 보통은 TalkBack을 다시 멈춘다(창 제목 등 자동으로 나오는 말).
+ * 단, `yieldToTalkBack`으로 읽는 문장(사용법)은 [TalkBackPriority] 규칙에 따라 씨나리오가 멈추고 TalkBack에 양보한다.
+ * 길어서 화면 글을 TalkBack으로 다시 읽을 가능성이 높기 때문이다. 멈춘 문장은 이어 읽지 않는다.
  */
 class TtsSpeaker(
     context: Context,
@@ -31,6 +35,13 @@ class TtsSpeaker(
     private var utteranceSeq = 0
     private var currentUtteranceId: String? = null
 
+    /** 대기 중인 문장이 TalkBack에 양보하는 문장인지. */
+    private var pendingYields = false
+
+    /** 지금 읽는 문장이 TalkBack에 양보하는 문장인지와 읽기 시작한 시각. */
+    private var currentYields = false
+    private var currentStartedAt = 0L
+
     /** 대기 중인 문장을 언제부터 기다렸는지. TalkBack을 무한정 기다리지 않기 위해 쓴다. */
     private var waitStartedAt = 0L
     private var interruptedTalkBack = false
@@ -43,7 +54,11 @@ class TtsSpeaker(
         mainHandler.post { onInit(status) }
     }
 
-    fun speak(text: String) {
+    /**
+     * [text]를 읽는다. [yieldToTalkBack]이면 읽는 도중 TalkBack이 말을 시작할 때 씨나리오가 멈춘다
+     * (읽기 시작 직후 [TalkBackPriority.GRACE_MS] 안은 제외).
+     */
+    fun speak(text: String, yieldToTalkBack: Boolean = false) {
         if (failed) {
             Log.w(TAG, "TTS 사용 불가, 말하지 못함: $text")
             return
@@ -56,6 +71,7 @@ class TtsSpeaker(
         }
         pending.clear()
         pending.addLast(text)
+        pendingYields = yieldToTalkBack
         waitStartedAt = SystemClock.uptimeMillis()
         interruptedTalkBack = false
         mainHandler.removeCallbacks(flushPendingRunnable)
@@ -95,14 +111,24 @@ class TtsSpeaker(
         if (waited >= TALKBACK_POLL_MS) Log.d(TAG, "TalkBack이 말을 마칠 때까지 ${waited}ms 기다림")
         val text = pending.removeLast()
         pending.clear()
-        speakNow(text)
+        speakNow(text, pendingYields)
     }
 
-    /** 씨나리오가 말하는 도중에 TalkBack이 말을 시작하면(줄 서 있던 이전 화면의 말, 창 제목 등) 다시 멈춘다. */
+    /**
+     * 씨나리오가 말하는 도중에 TalkBack이 말을 시작했을 때.
+     * 사용법처럼 양보하는 문장이면 씨나리오가 멈추고(이어 읽지 않음), 아니면
+     * (줄 서 있던 이전 화면의 말, 창 제목 등) TalkBack을 다시 멈춘다.
+     */
     private fun onTalkBackStarted() {
         if (currentUtteranceId == null) return
-        Log.d(TAG, "씨나리오가 말하는 중에 TalkBack이 말을 시작함 → 멈춤 요청")
-        talkBack.interrupt()
+        val elapsed = SystemClock.uptimeMillis() - currentStartedAt
+        if (TalkBackPriority.shouldYield(currentYields, elapsed)) {
+            Log.d(TAG, "사용법을 읽는 중에 TalkBack이 말을 시작함(${elapsed}ms) → 씨나리오 멈춤")
+            stop()
+        } else {
+            Log.d(TAG, "씨나리오가 말하는 중에 TalkBack이 말을 시작함 → 멈춤 요청")
+            talkBack.interrupt()
+        }
     }
 
     private fun onInit(status: Int) {
@@ -122,9 +148,11 @@ class TtsSpeaker(
         flushPending()
     }
 
-    private fun speakNow(text: String) {
+    private fun speakNow(text: String, yieldToTalkBack: Boolean) {
         val id = "seenario-${++utteranceSeq}"
         currentUtteranceId = id
+        currentYields = yieldToTalkBack
+        currentStartedAt = SystemClock.uptimeMillis()
         val result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
         if (result != TextToSpeech.SUCCESS) {
             Log.e(TAG, "TTS speak 실패: $result")

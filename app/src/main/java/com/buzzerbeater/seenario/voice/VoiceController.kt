@@ -8,6 +8,7 @@ import android.media.session.PlaybackState
 import android.speech.SpeechRecognizer
 import android.util.Log
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
@@ -53,6 +54,7 @@ data class VoiceUiState(
  *
  * [startupGreeting]은 시작 안내 문장을 받아 덧붙일 말(예: 지난 모드 제안)을 붙여 돌려준다.
  * 음성 인식을 쓰는 기기의 시작 안내에만 쓴다(말로 명령할 수 없는 기기에는 맞지 않아서).
+ * 시작 안내는 읽는 순간 TalkBack이 켜져 있는지에 따라 [UsageGuide.greeting]에서 고른다.
  */
 class VoiceController(
     private val activity: ComponentActivity,
@@ -134,8 +136,11 @@ class VoiceController(
         if (speech.isListening) updateStatus(VoiceStatus.LISTENING)
     }
 
-    /** 안내 문장을 읽는다. 이전 문장은 끊는다. 말하는 동안 [uiState]의 상태는 SPEAKING이다. */
-    fun speak(text: String) = tts.speak(text)
+    /**
+     * 안내 문장을 읽는다. 이전 문장은 끊는다. 말하는 동안 [uiState]의 상태는 SPEAKING이다.
+     * [yieldToTalkBack]이면 읽는 도중 TalkBack이 말을 시작할 때 씨나리오가 멈춘다(사용법처럼 긴 글).
+     */
+    fun speak(text: String, yieldToTalkBack: Boolean = false) = tts.speak(text, yieldToTalkBack)
 
     /** 트리거 키(헤드셋 버튼)면 소비(true)한다. 볼륨 키는 소비하지 않으므로 볼륨이 그대로 조절된다. */
     fun handleKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -160,7 +165,8 @@ class VoiceController(
         }
         activity.lifecycleScope.launch {
             // 덧붙일 말을 잠깐만 기다리고, 늦으면 원래 안내만 읽는다.
-            val text = withTimeoutOrNull(GREETING_EXTRA_WAIT_MS) { startupGreeting(GREETING) } ?: GREETING
+            val greeting = UsageGuide.greeting(talkBack = isTalkBackOn())
+            val text = withTimeoutOrNull(GREETING_EXTRA_WAIT_MS) { startupGreeting(greeting) } ?: greeting
             if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 // 기다리는 사이 앱을 벗어났으면 다음에 돌아왔을 때 안내한다.
                 greeted = false
@@ -228,6 +234,8 @@ class VoiceController(
             VoiceCommand.REPEAT -> listener.onRepeatRequested()
             VoiceCommand.POWER_SAVE_ON -> listener.onPowerSaveRequested(true)
             VoiceCommand.POWER_SAVE_OFF -> listener.onPowerSaveRequested(false)
+            VoiceCommand.USAGE -> listener.onUsageRequested()
+            VoiceCommand.USAGE_DETAILED -> listener.onDetailedUsageRequested()
             VoiceCommand.UNKNOWN -> if (!heard.isNullOrBlank()) listener.onSpeechInput(heard)
         }
     }
@@ -279,15 +287,16 @@ class VoiceController(
         if (uiState.status != status) uiState = uiState.copy(status = status)
     }
 
+    /** TalkBack(터치 탐색)이 지금 켜져 있는지. */
+    private fun isTalkBackOn(): Boolean =
+        activity.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+
     private fun hasPermission(): Boolean =
         ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
 
     private companion object {
         const val TAG = "SEENARIO_VOICE"
-        const val GREETING =
-            "씨나리오가 준비됐어요. 화면을 누르고 '묘사해줘'라고 말해 주세요. " +
-                "시끄러운 곳에서는 화면을 1초 동안 길게 누르면 바로 묘사해 드려요."
         const val MSG_PERMISSION_DENIED =
             "음성 명령을 들으려면 마이크 권한이 필요해요. 화면을 두 번 탭하면 다시 요청할게요. " +
                 "계속 거부되면 설정에서 마이크 권한을 켜 주세요."
