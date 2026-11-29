@@ -17,6 +17,10 @@ package com.buzzerbeater.seenario.voice
  *   "간단"만 있는 말("간단한 질문 있어")은 UNKNOWN(에이전트로 보냄).
  * - "절전"/"절약"이 들어가면 가장 먼저 절전 모드 명령으로 본다. "꺼", "끄", "해제", "그만", "풀"이 같이 있으면 끄기.
  *   예: "절전 모드 켜", "배터리 절약 모드" → POWER_SAVE_ON, "절전 모드 꺼줘" → POWER_SAVE_OFF.
+ * - "사용법", "도움말", "사용 설명"이 들어가면 가장 먼저 USAGE(사용법 듣기)다(절전보다 먼저).
+ *   "자세한 사용법", "사용법 자세히" 등은 USAGE_DETAILED이고, USAGE보다 먼저 검사한다
+ *   ("사용법 자세히 말해줘"가 자세히 묘사로 가지 않게).
+ *   "설명"만으로는 USAGE가 아니다("이거 설명해줘"는 사진 질문). "어떻게 써"도 물건 질문일 수 있어 넣지 않는다.
  * - 어느 규칙에도 맞지 않으면 UNKNOWN이고, 이 말은 에이전트에 대화로 보낸다.
  */
 object CommandParser {
@@ -44,6 +48,8 @@ object CommandParser {
     fun parse(text: String): VoiceCommand {
         val normalized = text.filterNot { it.isWhitespace() }.lowercase()
         if (normalized.isEmpty()) return VoiceCommand.UNKNOWN
+        if (USAGE_DETAILED_KEYWORDS.any { normalized.contains(it) }) return VoiceCommand.USAGE_DETAILED
+        if (USAGE_KEYWORDS.any { normalized.contains(it) }) return VoiceCommand.USAGE
         if (POWER_SAVE_KEYWORDS.any { normalized.contains(it) }) {
             return if (POWER_SAVE_OFF_KEYWORDS.any { normalized.contains(it) }) {
                 VoiceCommand.POWER_SAVE_OFF
@@ -65,6 +71,11 @@ object CommandParser {
         Regex("""(소리)?(좀)?조용히(좀)?(해|해줘|해주세요|해줄래|하자)?[.!~]*"""),
         Regex("""(소리)?(좀)?기본으로(돌아가|돌아가줘|돌아가자|돌려|돌려줘|바꿔|바꿔줘|바꿔주세요|가|가줘|가자|해|해줘)?[.!~]*"""),
     )
+
+    private val USAGE_DETAILED_KEYWORDS = listOf(
+        "자세한사용법", "사용법자세히", "사용법자세하게", "자세한도움말", "도움말자세히", "도움말자세하게",
+    )
+    private val USAGE_KEYWORDS = listOf("사용법", "도움말", "사용설명")
 
     private val POWER_SAVE_KEYWORDS = listOf("절전", "절약")
     private val POWER_SAVE_OFF_KEYWORDS = listOf("꺼", "끄", "해제", "그만", "풀")

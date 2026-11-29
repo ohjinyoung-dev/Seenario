@@ -161,4 +161,28 @@ class CommandParserTest {
         assertCommand(VoiceCommand.SOUND_AMBIENT, "환경음 모드")
         assertCommand(VoiceCommand.DESCRIBE, "묘사해줘")
     }
+
+    @Test
+    fun usage() {
+        assertCommand(VoiceCommand.USAGE, "사용법")
+        assertCommand(VoiceCommand.USAGE, "사용법 알려줘")
+        assertCommand(VoiceCommand.USAGE, "도움말")
+        assertCommand(VoiceCommand.USAGE, "사용 설명 해줘")
+        assertCommand(VoiceCommand.USAGE, "절전 모드 사용법")
+    }
+
+    @Test
+    fun usage_notForPhotoQuestions() {
+        assertCommand(VoiceCommand.UNKNOWN, "이거 설명해줘")
+        assertCommand(VoiceCommand.UNKNOWN, "이거 어떻게 써")
+    }
+
+    @Test
+    fun usageDetailed() {
+        assertCommand(VoiceCommand.USAGE_DETAILED, "자세한 사용법")
+        assertCommand(VoiceCommand.USAGE_DETAILED, "자세한 사용법 알려줘")
+        assertCommand(VoiceCommand.USAGE_DETAILED, "사용법 자세히 말해줘")
+        assertCommand(VoiceCommand.USAGE_DETAILED, "자세한 도움말")
+        assertCommand(VoiceCommand.DETAILED_DESCRIBE, "자세히 말해줘")
+    }
 }

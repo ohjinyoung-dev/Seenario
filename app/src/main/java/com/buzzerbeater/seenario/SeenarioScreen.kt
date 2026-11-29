@@ -22,6 +22,7 @@ import android.util.Base64
 import android.util.Log
 import android.view.KeyEvent
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -107,6 +108,7 @@ import com.buzzerbeater.seenario.sound.SoundModeSwipe
 import com.buzzerbeater.seenario.sound.SoundPlayer
 import com.buzzerbeater.seenario.sound.SoundRequester
 import com.buzzerbeater.seenario.voice.TalkBackSpeechMonitor
+import com.buzzerbeater.seenario.voice.UsageGuide
 import com.buzzerbeater.seenario.voice.VoiceCommandListener
 import com.buzzerbeater.seenario.voice.VoiceController
 import com.buzzerbeater.seenario.voice.VoiceStatus
@@ -282,9 +284,29 @@ class SeenarioController(
     /** 지금 감성 모드인지. 화면 위쪽에 보여 준다. */
     val emotional: Boolean get() = Session.emotional
 
-    /** 아래쪽에 보여 줄 텍스트. null이면 사용 안내를 보여 준다. */
-    var resultText by mutableStateOf<String?>(null)
+    private val accessibilityManager = activity.getSystemService(AccessibilityManager::class.java)
+
+    /**
+     * TalkBack(터치 탐색)이 켜져 있는지. 화면에 있는 동안(onStart~onStop) [touchExplorationListener]로 따라간다.
+     * 화면 아래쪽 안내와 사용법 글을 TalkBack 조작(두 번 탭, 두 손가락 밀기)에 맞게 바꿀 때 쓴다.
+     */
+    var talkBackOn by mutableStateOf(accessibilityManager?.isTouchExplorationEnabled == true)
         private set
+
+    private val touchExplorationListener = AccessibilityManager.TouchExplorationStateChangeListener { enabled ->
+        Log.d(TAG, "TalkBack ${if (enabled) "켜짐" else "꺼짐"}")
+        talkBackOn = enabled
+    }
+
+    /** 아래쪽에 띄운 결과 글. */
+    private var shownText by mutableStateOf<String?>(null)
+
+    /** 아래쪽에 사용법을 띄운 상태인지. 이때는 TalkBack 여부가 바뀌면 글도 바로 바뀐다. */
+    private var showingUsage by mutableStateOf(false)
+
+    /** 아래쪽에 보여 줄 텍스트. null이면 사용 안내를 보여 준다. */
+    val resultText: String?
+        get() = if (showingUsage) UsageGuide.display(talkBackOn, voice.uiState.speechAvailable) else shownText
 
     /** [resultText]를 TTS가 읽었는지. 읽었다면 TalkBack이 또 읽지 않도록 liveRegion을 끈다. */
     var resultNarrated by mutableStateOf(false)
@@ -368,11 +390,17 @@ class SeenarioController(
         )
         // 화면 밖에 있는 동안 휴대폰 절전 모드가 바뀌었을 수 있다.
         onSystemPowerSaveChanged()
+        accessibilityManager?.let {
+            it.addTouchExplorationStateChangeListener(touchExplorationListener)
+            // 화면 밖에 있는 동안 TalkBack을 켜거나 껐을 수 있다.
+            talkBackOn = it.isTouchExplorationEnabled
+        }
     }
 
     /** 앱이 화면에서 사라지면 소리를 바로 멈춘다. 돌아와도 다시 틀지 않고 다음 play_sound를 기다린다. */
     override fun onStop(owner: LifecycleOwner) {
         activity.unregisterReceiver(powerSaveReceiver)
+        accessibilityManager?.removeTouchExplorationStateChangeListener(touchExplorationListener)
         cancelSoundRequest("앱이 화면에서 사라짐")
         player.stop(fade = false, reason = "앱이 화면에서 사라짐")
     }
@@ -454,6 +482,46 @@ class SeenarioController(
         val next = SoundModeSwipe.next(SoundModeSwipe.Mode(Session.soundMode, Session.emotional))
         Log.d(TAG, "스와이프 → ${next.soundMode.wire}${if (next.emotional) " (감성)" else ""}")
         changeSoundMode(next.soundMode, emotional = next.emotional, soundRequestDelayMs = SoundModeSwipe.REQUEST_DELAY_MS)
+    }
+
+    /**
+     * 화면을 세로로 밀었을 때(방향 상관없음, TalkBack에서는 두 손가락). 짧게 진동하고 사용법을 읽는다.
+     * 듣는 중에는 안내가 마이크에 섞이므로 무시한다.
+     */
+    fun onSwipeUsage() {
+        if (voice.uiState.status == VoiceStatus.LISTENING) {
+            Log.d(TAG, "세로 스와이프 무시: 듣는 중")
+            return
+        }
+        vibrate(SWIPE_VIBRATION_MS)
+        onUsageRequested()
+    }
+
+    /**
+     * "사용법" / 세로 스와이프. 지금 TalkBack 여부에 맞는 사용법을 읽고 아래쪽에 글로 띄운다.
+     * 묘사 답변이 아니므로 "다시"로 다시 읽을 마지막 답변([lastAnswer])은 바꾸지 않는다.
+     */
+    override fun onUsageRequested() {
+        val speechAvailable = voice.uiState.speechAvailable
+        Log.d(TAG, "사용법 (TalkBack ${if (talkBackOn) "켜짐" else "꺼짐"})")
+        // 사용법은 길어서 화면 글을 TalkBack으로 다시 읽을 수 있으므로, 읽는 도중 TalkBack이 말하면 씨나리오가 멈춘다.
+        show(
+            UsageGuide.display(talkBackOn, speechAvailable),
+            UsageGuide.speech(talkBackOn, speechAvailable),
+            yieldToTalkBack = true,
+        )
+        showingUsage = true
+    }
+
+    /** "자세한 사용법". 심화 내용을 읽고, 화면에는 사용법과 같은 글(사용법 + 자세한 사용법)을 띄운다. */
+    override fun onDetailedUsageRequested() {
+        Log.d(TAG, "자세한 사용법")
+        show(
+            UsageGuide.display(talkBackOn, voice.uiState.speechAvailable),
+            UsageGuide.detailedSpeech(),
+            yieldToTalkBack = true,
+        )
+        showingUsage = true
     }
 
     private fun vibrate(durationMs: Long) {
@@ -805,9 +873,11 @@ class SeenarioController(
         fallbackWatchdog = null
     }
 
-    private fun show(text: String, speech: String = text) {
-        resultText = text
-        if (activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) voice.speak(speech)
+    /** [yieldToTalkBack]이면 읽는 도중 TalkBack이 말을 시작할 때 씨나리오가 멈춘다(사용법). */
+    private fun show(text: String, speech: String = text, yieldToTalkBack: Boolean = false) {
+        shownText = text
+        showingUsage = false
+        if (activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) voice.speak(speech, yieldToTalkBack)
         // TTS를 쓸 수 없는 기기에서는 SPEAKING이 되지 않으므로 TalkBack이 대신 읽게 둔다.
         resultNarrated = voice.uiState.status == VoiceStatus.SPEAKING
     }
@@ -962,8 +1032,7 @@ fun SeenarioScreen(controller: SeenarioController, modifier: Modifier = Modifier
     }
     val hint = when {
         missing.isNotEmpty() -> "권한이 필요해요. 화면을 누르면 다시 물어볼게요."
-        voiceState.speechAvailable -> "화면을 누르고 '묘사해줘'라고 말해 주세요. 1초 동안 길게 누르면 바로 묘사해 드려요."
-        else -> "화면을 누르면 주변을 묘사해 드려요."
+        else -> UsageGuide.hint(controller.talkBackOn, voiceState.speechAvailable)
     }
 
     // 시작 안내 중에는 접근성 정보를 비워서 TalkBack이 씨나리오 TTS와 겹쳐 읽지 않게 한다.
@@ -985,7 +1054,8 @@ fun SeenarioScreen(controller: SeenarioController, modifier: Modifier = Modifier
         // 탭 영역은 글자 아래에 깔아서, 글자 위를 눌러도 여기로 온다.
         // 짧게 누르면 듣기, 1초 이상 누르고 있으면 손을 떼기 전에 바로 묘사(진동으로 알림).
         // 손가락이 TAP_TOLERANCE 안에서만 움직여야 탭/길게 누르기다. 그보다 많이 움직이면 길게 누르기는 취소되고,
-        // 손을 뗐을 때 가로로 충분히 밀었으면 다음 소리 모드로 바꾸고, 아니면(애매한 움직임) 아무것도 하지 않는다.
+        // 손을 뗐을 때 가로로 충분히 밀었으면 다음 소리 모드로 바꾸고, 세로로 충분히 밀었으면 사용법을 읽고,
+        // 아니면(애매한 움직임) 아무것도 하지 않는다. TalkBack에서는 두 손가락 밀기가 한 손가락 밀기로 들어온다.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1007,11 +1077,21 @@ fun SeenarioScreen(controller: SeenarioController, modifier: Modifier = Modifier
                             Press.Moved -> {
                                 val end = awaitRelease(down.id) ?: return@awaitEachGesture
                                 val delta = end - start
-                                val touch = SoundModeSwipe.classify(delta.x, delta.y, size.width.toFloat(), tapTolerance)
+                                val touch = SoundModeSwipe.classify(
+                                    delta.x, delta.y, size.width.toFloat(), size.height.toFloat(), tapTolerance,
+                                )
                                 if (BuildConfig.DEBUG) {
-                                    Log.d(TAG, "화면 움직임: $touch (dx=${delta.x.toInt()}, dy=${delta.y.toInt()}, 너비=${size.width})")
+                                    Log.d(
+                                        TAG,
+                                        "화면 움직임: $touch (dx=${delta.x.toInt()}, dy=${delta.y.toInt()}, " +
+                                            "너비=${size.width}, 높이=${size.height})",
+                                    )
                                 }
-                                if (touch == SoundModeSwipe.Touch.SWIPE) controller.onSwipeSoundMode()
+                                when (touch) {
+                                    SoundModeSwipe.Touch.SWIPE -> controller.onSwipeSoundMode()
+                                    SoundModeSwipe.Touch.VERTICAL_SWIPE -> controller.onSwipeUsage()
+                                    else -> Unit
+                                }
                             }
                             null -> {
                                 controller.onLongPressDescribe()

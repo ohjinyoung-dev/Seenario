@@ -9,9 +9,10 @@ import org.junit.Test
 class SoundModeSwipeTest {
 
     private val width = 1080f
+    private val height = 2340f
     private val tolerance = 84f
 
-    private fun classify(dx: Float, dy: Float) = SoundModeSwipe.classify(dx, dy, width, tolerance)
+    private fun classify(dx: Float, dy: Float) = SoundModeSwipe.classify(dx, dy, width, height, tolerance)
 
     @Test
     fun `다음 모드는 기본 감성 환경음 배경음 순서로 돈다`() {
@@ -44,9 +45,23 @@ class SoundModeSwipeTest {
     }
 
     @Test
-    fun `세로 움직임이 크면 스와이프가 아니다`() {
-        assertEquals(Touch.AMBIGUOUS, classify(0f, 600f))
+    fun `세로 움직임이 크면 가로 스와이프가 아니다`() {
+        assertEquals(Touch.VERTICAL_SWIPE, classify(0f, 600f))
         assertEquals(Touch.AMBIGUOUS, classify(400f, 201f))
         assertEquals(Touch.SWIPE, classify(400f, 200f))
+    }
+
+    @Test
+    fun `세로로 화면 높이 5분의 1 이상 밀면 방향과 상관없이 세로 스와이프다`() {
+        assertEquals(Touch.VERTICAL_SWIPE, classify(0f, 468f))
+        assertEquals(Touch.VERTICAL_SWIPE, classify(0f, -468f))
+        assertEquals(Touch.VERTICAL_SWIPE, classify(200f, -900f))
+    }
+
+    @Test
+    fun `세로로 충분히 밀지 않았거나 대각선이면 애매한 움직임이다`() {
+        assertEquals(Touch.AMBIGUOUS, classify(0f, 467f))
+        assertEquals(Touch.AMBIGUOUS, classify(300f, 500f))
+        assertEquals(Touch.VERTICAL_SWIPE, classify(250f, 500f))
     }
 }
