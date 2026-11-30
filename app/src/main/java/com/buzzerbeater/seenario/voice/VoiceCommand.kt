@@ -29,5 +29,11 @@ enum class VoiceCommand {
     USAGE,
     /** 자세한 사용법 듣기("자세한 사용법"). 질문, 모드 설명, 말로 하는 명령 같은 심화 내용. */
     USAGE_DETAILED,
+    /** "모델 바꿔줘": 다음 AI 모델로. */
+    MODEL_NEXT,
+    /** "젬마로 바꿔줘" 등: 이름을 말한 AI 모델로. 어느 모델인지는 [CommandParser.parseModel]로 꺼낸다. */
+    MODEL_SELECT,
+    /** "지금 모델 뭐야", "모델 목록": 지금 모델과 고를 수 있는 모델을 알려 준다. */
+    MODEL_INFO,
     UNKNOWN,
 }

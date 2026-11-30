@@ -93,6 +93,25 @@ class AgentResponseParsingTest {
         assertEquals("off", obj.string("sound_mode"))
         assertTrue(obj.getValue("history").jsonArray.isEmpty())
         assertEquals("full", obj.string("detail"))
+        assertEquals("gemini", obj.string("model"))
+    }
+
+    @Test
+    fun encode_request_model() {
+        val request = AgentRequest(input = "묘사해줘", inputType = InputType.DESCRIBE, model = AiModel.NEMOTRON)
+        val obj = Json.parseToJsonElement(AgentJson.encodeRequest(request)).jsonObject
+        assertEquals("nemotron", obj.string("model"))
+        assertEquals("gemma", Json.parseToJsonElement(AgentJson.encodeRequest(SoundRequests.sound("QUJD", SoundMode.AMBIENT, AiModel.GEMMA))).jsonObject.string("model"))
+    }
+
+    @Test
+    fun aiModel_nextAndFromWire() {
+        assertEquals(AiModel.GEMMA, AiModel.GEMINI.next())
+        assertEquals(AiModel.NEMOTRON, AiModel.GEMMA.next())
+        assertEquals(AiModel.GEMINI, AiModel.NEMOTRON.next())
+        assertEquals(AiModel.GEMMA, AiModel.fromWire("gemma"))
+        assertEquals(AiModel.GEMINI, AiModel.fromWire("gpt"))
+        assertEquals(AiModel.GEMINI, AiModel.fromWire(null))
     }
 
     @Test

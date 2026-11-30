@@ -3,6 +3,7 @@ package com.buzzerbeater.seenario.sound
 import android.util.Log
 import com.buzzerbeater.seenario.BuildConfig
 import com.buzzerbeater.seenario.agent.AgentAction
+import com.buzzerbeater.seenario.agent.AiModel
 import com.buzzerbeater.seenario.agent.AgentClient
 import com.buzzerbeater.seenario.agent.AgentServerException
 import com.buzzerbeater.seenario.agent.SoundMode
@@ -22,9 +23,9 @@ class SoundRequester(
     data class Result(val actions: List<AgentAction>, val viaFallback: Boolean)
 
     /** 실패하면 null(로그만 남긴다). */
-    suspend fun request(image: String?, mode: SoundMode): Result? {
-        val request = SoundRequests.sound(image, mode)
-        log("[sound] 요청 sound_mode=${mode.wire}, image=${if (image != null) "yes" else "no"}")
+    suspend fun request(image: String?, mode: SoundMode, model: AiModel = AiModel.GEMINI): Result? {
+        val request = SoundRequests.sound(image, mode, model)
+        log("[sound] 요청 sound_mode=${mode.wire}, model=${model.wire}, image=${if (image != null) "yes" else "no"}")
         val error = try {
             val actions = agent.send(request).actions
             log("[sound] 응답 actions=${actions.map { it.type }}")

@@ -16,12 +16,13 @@ object SoundRequests {
     private val FALLBACK_STATUSES = setOf(400, 422)
 
     /** 소리만 고르는 요청. 대화 기록(history)은 보내지 않는다. */
-    fun sound(image: String?, mode: SoundMode): AgentRequest = AgentRequest(
+    fun sound(image: String?, mode: SoundMode, model: AiModel = AiModel.GEMINI): AgentRequest = AgentRequest(
         input = "",
         inputType = InputType.SOUND,
         image = image,
         history = emptyList(),
         soundMode = mode,
+        model = model,
     )
 
     /** 서버가 sound를 모를 때 대신 보내는 임시 speech 요청. 사진과 소리 모드는 그대로, 대화 기록은 보내지 않는다. */

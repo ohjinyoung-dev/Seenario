@@ -1,5 +1,7 @@
 package com.buzzerbeater.seenario.voice
 
+import com.buzzerbeater.seenario.agent.AiModel
+
 /**
  * 인식된 문장을 [VoiceCommand]로 분류한다.
  *
@@ -21,6 +23,11 @@ package com.buzzerbeater.seenario.voice
  *   "자세한 사용법", "사용법 자세히" 등은 USAGE_DETAILED이고, USAGE보다 먼저 검사한다
  *   ("사용법 자세히 말해줘"가 자세히 묘사로 가지 않게).
  *   "설명"만으로는 USAGE가 아니다("이거 설명해줘"는 사진 질문). "어떻게 써"도 물건 질문일 수 있어 넣지 않는다.
+ * - AI 모델 명령은 절전 다음, 소리 모드 규칙보다 먼저 검사한다.
+ *   "지금 모델 뭐야", "모델 목록" → MODEL_INFO.
+ *   모델 이름(제미나이·젬마·네모트론)이 있고 "바꿔/변경/써" 같은 말이 같이 있거나 문장 전체가 "젬마로", "네모트론 모델"
+ *   꼴이면 MODEL_SELECT(어느 모델인지는 [parseModel]). 이름만 있는 질문("젬마가 뭐야?")은 UNKNOWN.
+ *   이름 없이 "모델 바꿔줘", "다른 모델" → MODEL_NEXT(다음 모델로).
  * - 어느 규칙에도 맞지 않으면 UNKNOWN이고, 이 말은 에이전트에 대화로 보낸다.
  */
 object CommandParser {
@@ -57,6 +64,7 @@ object CommandParser {
                 VoiceCommand.POWER_SAVE_ON
             }
         }
+        parseModelCommand(normalized)?.let { return it }
         if (BASIC_MODE_COMMANDS.any { it.matches(normalized) }) return VoiceCommand.SOUND_OFF
         return rules.firstOrNull { (_, keywords) -> keywords.any { normalized.contains(it) } }
             ?.first
@@ -79,6 +87,34 @@ object CommandParser {
 
     private val POWER_SAVE_KEYWORDS = listOf("절전", "절약")
     private val POWER_SAVE_OFF_KEYWORDS = listOf("꺼", "끄", "해제", "그만", "풀")
+
+    /** 문장에 나온 모델 이름. 없으면 null. MODEL_SELECT일 때 어느 모델인지 꺼낼 때 쓴다. */
+    fun parseModel(text: String): AiModel? {
+        val normalized = text.filterNot { it.isWhitespace() }.lowercase()
+        return MODEL_NAMES.entries.firstOrNull { (_, names) -> names.any { normalized.contains(it) } }?.key
+    }
+
+    private fun parseModelCommand(normalized: String): VoiceCommand? {
+        if (MODEL_INFO_KEYWORDS.any { normalized.contains(it) }) return VoiceCommand.MODEL_INFO
+        val name = MODEL_NAMES.values.flatten().firstOrNull { normalized.contains(it) }
+        if (name != null) {
+            val asCommand = MODEL_CHANGE_WORDS.any { normalized.contains(it) } ||
+                Regex("""${Regex.escape(name)}(모델)?(으로|로)?(해|해줘|가자|가줘)?[.!~]*""").matches(normalized)
+            return if (asCommand) VoiceCommand.MODEL_SELECT else null
+        }
+        if (MODEL_NEXT_KEYWORDS.any { normalized.contains(it) }) return VoiceCommand.MODEL_NEXT
+        return null
+    }
+
+    /** 음성 인식이 다르게 적을 수 있는 이름까지 넣는다(공백 없이, 소문자). */
+    private val MODEL_NAMES: Map<AiModel, List<String>> = mapOf(
+        AiModel.GEMINI to listOf("제미나이", "재미나이", "제미니", "gemini"),
+        AiModel.GEMMA to listOf("젬마", "잼마", "gemma"),
+        AiModel.NEMOTRON to listOf("네모트론", "니모트론", "nemotron"),
+    )
+    private val MODEL_INFO_KEYWORDS = listOf("지금모델", "무슨모델", "어떤모델", "모델목록", "모델뭐", "모델알려")
+    private val MODEL_CHANGE_WORDS = listOf("바꿔", "바꾸", "변경", "전환", "써줘", "쓸래", "사용", "선택", "골라")
+    private val MODEL_NEXT_KEYWORDS = listOf("모델바꿔", "모델바꾸", "모델변경", "모델전환", "모델교체", "다른모델")
 
     /** 인식기의 후보 문장들(N-best) 중 UNKNOWN이 아닌 첫 결과를 고른다. */
     fun parse(candidates: List<String>): VoiceCommand =

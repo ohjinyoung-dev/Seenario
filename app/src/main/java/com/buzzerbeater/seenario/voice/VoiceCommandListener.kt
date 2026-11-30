@@ -1,5 +1,6 @@
 package com.buzzerbeater.seenario.voice
 
+import com.buzzerbeater.seenario.agent.AiModel
 import com.buzzerbeater.seenario.agent.SoundMode
 
 /**
@@ -48,4 +49,10 @@ interface VoiceCommandListener {
 
     /** "절전 모드 켜"([on] = true) / "절전 모드 꺼"(false). */
     fun onPowerSaveRequested(on: Boolean) {}
+
+    /** "모델 바꿔줘"([model] = null, 다음 모델로) / "젬마로 바꿔줘"(그 모델로). */
+    fun onModelRequested(model: AiModel?) {}
+
+    /** "지금 모델 뭐야" / "모델 목록". */
+    fun onModelInfoRequested() {}
 }

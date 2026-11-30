@@ -8,6 +8,8 @@
 // - 과부하(503/500/504)·응답 없음·시간 초과는 그 모델을 10분(모든 키), 사용량 초과(429)는 그 키×모델을
 //   Google이 알려 준 시간만큼, 키 오류(401/402 결제·크레딧/403/잘못된 키)는 그 키를 1시간 건너뛴다.
 //   건너뛰기와 오늘 사용량은 model_status.ts가 테이블 gemini_model_status에 두어 모든 인스턴스가 함께 본다.
+// - 사용자가 젬마를 고르면 같은 키로 젬마 모델(GEMMA_MODELS, secret GEMMA_MODELS로 변경 가능)만 부른다(CallOptions.models).
+// - 모델이 JSON 응답 스키마(responseSchema)를 지원하지 않으면(400) 스키마를 빼고 같은 모델에 다시 보낸다.
 // - 모델이 요청한 생각 단계(thinkingLevel)를 지원하지 않으면(400) 같은 모델에 low → 생각 설정 없음 순으로 다시 보낸다.
 //   생각 단계 기억은 함수 인스턴스 메모리에만 있다(인스턴스가 새로 뜨면 처음부터 다시 배운다).
 
@@ -41,10 +43,15 @@ export const HAS_GEMINI_KEY = KEYS.length > 0;
 
 // 2026-11 AI Studio 무료 한도 기준: Flash Lite 2종은 15 RPM / 500 RPD, Flash 2종은 5 RPM / 20 RPD.
 const DEFAULT_MODELS = "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.6-flash,gemini-3.8-flash";
-const MODELS = (Deno.env.get("GEMINI_MODELS") ?? DEFAULT_MODELS)
-  .split(",")
-  .map((m) => m.trim())
-  .filter((m, i, all) => m && all.indexOf(m) === i);
+/** 쉼표로 구분한 모델 목록을 읽는다(빈 값·중복 제거). */
+export function parseModelList(raw: string): string[] {
+  return raw.split(",").map((m) => m.trim()).filter((m, i, all) => m && all.indexOf(m) === i);
+}
+const MODELS = parseModelList(Deno.env.get("GEMINI_MODELS") ?? DEFAULT_MODELS);
+
+// 사용자가 젬마를 골랐을 때 부르는 모델(Gemini API의 Gemma 4). 앞에서부터 먼저 부른다.
+const DEFAULT_GEMMA_MODELS = "gemma-4-31b-it,gemma-4-26b-a4b-it";
+export const GEMMA_MODELS = parseModelList(Deno.env.get("GEMMA_MODELS") ?? DEFAULT_GEMMA_MODELS);
 
 // 이 상태 코드면 다음 키나 다음 모델로 넘어간다. 그 외(413 등 요청 자체 문제)는 전체 즉시 실패.
 // 400은 모델마다 지원 옵션이 달라서 날 수 있으므로 다음 모델로 넘긴다(잘못된 키 400은 다음 키로).
@@ -71,7 +78,20 @@ export type CallOptions = {
   deadlineMs: number;
   /** 이 모델을 맨 앞에 둔다(반복 대화에서 앞 라운드에 답한 모델을 먼저 부를 때). */
   preferModel?: string;
+  /** 모델 후보를 바꾼다(젬마를 골랐을 때 GEMMA_MODELS). 없으면 GEMINI_MODELS. */
+  models?: readonly string[];
 };
+
+/** responseSchema를 지원하지 않았던 모델(인스턴스 메모리). */
+const noSchemaModels = new Set<string>();
+
+/** JSON 응답 스키마를 뺀 본문. 스키마 없이도 프롬프트의 지시로 JSON을 받고, 받는 쪽이 parseJsonText로 읽는다. */
+function withoutSchema(body: GeminiBody): GeminiBody {
+  const config = body.generationConfig;
+  if (!config?.responseSchema && !config?.responseMimeType) return body;
+  const { responseSchema: _s, responseMimeType: _m, ...rest } = config;
+  return { ...body, generationConfig: rest };
+}
 
 function withThinking(body: GeminiBody, mode: ThinkingMode): string {
   const config = body.generationConfig;
@@ -81,9 +101,10 @@ function withThinking(body: GeminiBody, mode: ThinkingMode): string {
   return JSON.stringify({ ...body, generationConfig });
 }
 
-async function tryModel(model: string, keyName: string, body: GeminiBody, signal: AbortSignal): Promise<TryResult> {
+async function tryModel(model: string, keyName: string, originalBody: GeminiBody, signal: AbortSignal): Promise<TryResult> {
   const started = Date.now();
   let mode: ThinkingMode = thinkingModeOf.get(model) ?? "as_is";
+  let body = noSchemaModels.has(model) ? withoutSchema(originalBody) : originalBody;
   try {
     while (true) {
       const res = await fetch(
@@ -103,6 +124,13 @@ async function tryModel(model: string, keyName: string, body: GeminiBody, signal
       }
 
       const errorText = await res.text();
+      if (res.status === 400 && /response_?(schema|mime)|json mode/i.test(errorText) && body !== withoutSchema(body)) {
+        // 이 모델이 JSON 응답 스키마를 지원하지 않음 → 스키마를 빼고 같은 모델에 바로 다시 보낸다.
+        console.log("Gemini schema fallback", model);
+        noSchemaModels.add(model);
+        body = withoutSchema(body);
+        continue;
+      }
       const nextThinking = NEXT_THINKING[mode];
       if (res.status === 400 && /thinking/i.test(errorText) && nextThinking) {
         // 이 모델이 지원하지 않는 생각 단계 → 낮춰서 같은 모델에 바로 다시 보낸다.
@@ -137,7 +165,13 @@ async function tryModel(model: string, keyName: string, body: GeminiBody, signal
 export async function callGemini(body: GeminiBody, options: CallOptions): Promise<GeminiResult> {
   const started = Date.now();
   const status = await loadStatus(); // 최대 700ms. 실패하면 메모리 기록으로 진행
-  const { plan, skipped } = planAttempts(MODELS, KEYS.map((k) => k.name), status, Date.now(), options.preferModel);
+  const { plan, skipped } = planAttempts(
+    options.models ?? MODELS,
+    KEYS.map((k) => k.name),
+    status,
+    Date.now(),
+    options.preferModel,
+  );
   if (skipped.length > 0) console.log("Gemini skip", JSON.stringify(skipped));
   const attempts: Attempt[] = [];
   const controllers: AbortController[] = [];

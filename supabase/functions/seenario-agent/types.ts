@@ -1,6 +1,7 @@
 // 앱 ↔ 에이전트 약속(CLAUDE.md)의 요청/응답 형식.
 
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
+import type { ModelChoice } from "../_shared/openrouter.ts";
 
 export type InputType = "speech" | "describe" | "sound";
 export type SoundModeOrOff = "off" | "ambient" | "music";
@@ -17,6 +18,8 @@ export type AgentRequest = {
   sound_mode: SoundModeOrOff;
   /** 없거나 모르는 값이면 full. */
   detail: Detail;
+  /** 사용자가 고른 AI 모델. gemini가 아니면 OpenRouter로 먼저 부른다. 없거나 모르는 값이면 gemini. */
+  model: ModelChoice;
 };
 
 export type AgentAction = {

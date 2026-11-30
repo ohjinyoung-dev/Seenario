@@ -83,6 +83,7 @@ import com.buzzerbeater.seenario.agent.AgentAction
 import com.buzzerbeater.seenario.agent.AgentClient
 import com.buzzerbeater.seenario.agent.AgentRequest
 import com.buzzerbeater.seenario.agent.AgentResponse
+import com.buzzerbeater.seenario.agent.AiModel
 import com.buzzerbeater.seenario.agent.ConversationHistory
 import com.buzzerbeater.seenario.agent.Detail
 import com.buzzerbeater.seenario.agent.InputType
@@ -169,6 +170,12 @@ private object Session {
      * false이고 OFF면 기본 모드(심플, 1~2문장)다. 저장하지 않으므로 앱을 다시 켜면 기본 모드다.
      */
     var emotional by mutableStateOf(false)
+
+    /**
+     * 사용자가 말로 고른 AI 모델("젬마로 바꿔줘"). 묘사, 질문, 소리 고르기 요청에 모두 실어 보낸다.
+     * 저장하지 않으므로 앱을 다시 켜면 제미나이다.
+     */
+    var aiModel by mutableStateOf(AiModel.GEMINI)
 
     /** 기본 모드(심플)인지. 이때만 묘사를 1~2문장(detail brief)으로 받는다. */
     val brief: Boolean get() = soundMode == SoundMode.OFF && !emotional
@@ -283,6 +290,9 @@ class SeenarioController(
 
     /** 지금 감성 모드인지. 화면 위쪽에 보여 준다. */
     val emotional: Boolean get() = Session.emotional
+
+    /** 지금 AI 모델. 화면 위쪽에 보여 준다. */
+    val aiModel: AiModel get() = Session.aiModel
 
     private val accessibilityManager = activity.getSystemService(AccessibilityManager::class.java)
 
@@ -574,6 +584,26 @@ class SeenarioController(
 
     override fun onSoundModeRequested(mode: SoundMode) = changeSoundMode(mode)
 
+    /**
+     * "모델 바꿔줘"([model] = null이면 다음 모델로) / "젬마로 바꿔줘". 처리 중이어도 바로 바꾸고 다음 요청부터 쓴다.
+     * 이미 그 모델이면 그렇다고만 알린다.
+     */
+    override fun onModelRequested(model: AiModel?) {
+        val target = model ?: Session.aiModel.next()
+        if (target == Session.aiModel) {
+            voice.speak(modelAlreadyNotice(target))
+            return
+        }
+        Session.aiModel = target
+        Log.d(TAG, "AI 모델 바꿈: ${target.wire}")
+        voice.speak(modelNotice(target))
+    }
+
+    /** "지금 모델 뭐야" / "모델 목록". */
+    override fun onModelInfoRequested() {
+        voice.speak(modelInfo(Session.aiModel))
+    }
+
     /** "감성 모드": 감성 모드(소리 없이 3~4문장 묘사)로 바꾼다. 묘사는 하지 않는다. */
     override fun onEmotionalModeRequested() = changeSoundMode(SoundMode.OFF, emotional = true)
 
@@ -675,7 +705,7 @@ class SeenarioController(
             // 절전 모드에서는 사진을 이때 새로 만든다(최대 1초).
             val image = frames.fresh()?.jpeg?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
             val result = try {
-                withTimeout(AGENT_TIMEOUT_MS) { soundRequester.request(image, mode) }
+                withTimeout(AGENT_TIMEOUT_MS) { soundRequester.request(image, mode, Session.aiModel) }
             } catch (e: TimeoutCancellationException) {
                 Log.w(AGENT_TAG, "[sound] 응답 시간 초과")
                 null
@@ -759,6 +789,7 @@ class SeenarioController(
                 history = Session.history.snapshot(),
                 soundMode = Session.soundMode,
                 detail = if (Session.brief) Detail.BRIEF else Detail.FULL,
+                model = Session.aiModel,
             )
             if (BuildConfig.DEBUG) {
                 // 사진은 포함 여부와 크기만 남긴다.
@@ -766,6 +797,7 @@ class SeenarioController(
                 Log.d(
                     AGENT_TAG,
                     "request input_type=${type.wire}, sound_mode=${request.soundMode.wire}, detail=${request.detail.wire}, " +
+                        "model=${request.model.wire}, " +
                         "history=${request.history.size}, image=$image, power_save=$powerSave",
                 )
             }
@@ -995,6 +1027,16 @@ class SeenarioController(
             SoundMode.MUSIC -> "배경음 모드로 바꿨어요."
         }
 
+        fun modelNotice(model: AiModel): String = "${model.label} 모델로 바꿨어요."
+
+        fun modelAlreadyNotice(model: AiModel): String = "이미 ${model.label} 모델이에요."
+
+        fun modelInfo(model: AiModel): String {
+            val all = AiModel.entries.joinToString(", ") { it.label }
+            val example = AiModel.entries.first { it != model }.label
+            return "지금은 ${model.label} 모델이에요. $all 중에서 고를 수 있어요. '${example}로 바꿔줘'처럼 말해 주세요."
+        }
+
         fun permissionNotice(missing: List<String>): String {
             val names = when {
                 missing.size >= 2 -> "카메라와 마이크"
@@ -1118,6 +1160,7 @@ fun SeenarioScreen(controller: SeenarioController, modifier: Modifier = Modifier
             status = controller.status,
             soundMode = controller.soundMode,
             emotional = controller.emotional,
+            aiModel = controller.aiModel,
             powerSave = controller.powerSave,
             lastHeard = voiceState.lastHeard,
             modifier = Modifier
@@ -1152,6 +1195,7 @@ private fun StatusPanel(
     status: SeenarioStatus,
     soundMode: SoundMode,
     emotional: Boolean,
+    aiModel: AiModel,
     powerSave: Boolean,
     lastHeard: String?,
     modifier: Modifier = Modifier,
@@ -1178,6 +1222,13 @@ private fun StatusPanel(
             lineHeight = 28.sp,
             color = Color.White,
             modifier = Modifier.semantics { contentDescription = "현재 소리 모드: $modeLabel" },
+        )
+        Text(
+            text = "모델: ${aiModel.label}",
+            fontSize = 20.sp,
+            lineHeight = 28.sp,
+            color = Color.White,
+            modifier = Modifier.semantics { contentDescription = "현재 AI 모델: ${aiModel.label}" },
         )
         if (powerSave) {
             Spacer(Modifier.height(4.dp))

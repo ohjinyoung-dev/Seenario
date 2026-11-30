@@ -47,6 +47,13 @@ export function systemPrompt(soundMode: SoundModeOrOff, hasImage: boolean): stri
   return lines.join("\n");
 }
 
+/**
+ * OpenRouter 모델용 말투 다짐. 시스템 프롬프트의 존댓말 규칙을 놓치고 반말로 답하는 모델이 있어서
+ * 사용자 메시지 맨 끝에 한 번 더 붙인다(Gemini 요청에는 붙이지 않는다).
+ */
+export const POLITE_REMINDER =
+  "답은 반드시 존댓말(해요체, 예: '~예요', '~있어요')로 써. 반말('~야', '~있어', '~해')은 절대 쓰지 마.";
+
 /** describe: 사진을 보고 묘사(+소리 모드가 켜져 있으면 태그와 들리는 소리). */
 export function describeInstruction(soundOn: boolean): string {
   const base = "지금 사진에 담긴 공간의 분위기를 3~4문장으로 묘사해 줘. " +

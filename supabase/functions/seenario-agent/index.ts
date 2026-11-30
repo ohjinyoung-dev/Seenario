@@ -1,5 +1,7 @@
 // 씨나리오 에이전트. 앱 ↔ 에이전트 약속(CLAUDE.md) 형식으로 요청을 받아 { speech, display, actions }를 돌려준다.
-// - AI는 Gemini만 쓴다. API 키는 Edge Function secret(GEMINI_API_KEY_<이름>, _shared/gemini.ts 참고)에만 둔다.
+// - 기본 AI는 Gemini다. API 키는 Edge Function secret(GEMINI_API_KEY_<이름>, _shared/gemini.ts 참고)에만 둔다.
+// - 요청의 model이 gemma면 같은 Gemini 키로 젬마 모델을, nemotron이면 OpenRouter 무료 모델을 먼저 부르고,
+//   실패하면 기본 Gemini로 다시 처리한다(router.ts). OpenRouter 키는 secret OPENROUTER_API_KEY(_shared/openrouter.ts 참고).
 // - describe("묘사해줘"): 반복 없이 사진 → Gemini 1번 → 묘사. 사진이 없으면 400(앱이 describe-scene으로 대신 묘사).
 //   detail이 brief(기본 모드)면 1~2문장으로 무엇이 있는지만 짧게 말한다.
 // - speech(그 밖의 말): 생각 → 도구 사용 → 판단을 최대 3번 반복한 뒤 답한다.
@@ -10,9 +12,12 @@
 
 import { HAS_GEMINI_KEY } from "../_shared/gemini.ts";
 import { isSignedIn, json, userClient } from "../_shared/http.ts";
+import { parseModelChoice } from "../_shared/openrouter.ts";
 import { describe } from "./describe.ts";
 import { soundOnly } from "./sound_request.ts";
+import { withModelFallback } from "./router.ts";
 import { converse } from "./speech.ts";
+import { converseOpenRouter } from "./speech_openrouter.ts";
 import {
   type AgentContext,
   AgentError,
@@ -64,7 +69,10 @@ function parseRequest(body: any): AgentRequest {
   // 모르는 값이나 빈 값이면 자세한 묘사(full)로 본다.
   const detail: Detail = body.detail === "brief" ? "brief" : "full";
 
-  return { input, input_type: inputType, image, history, sound_mode: soundMode, detail };
+  // 모르는 값이나 빈 값이면 기본 모델(gemini)로 본다.
+  const model = parseModelChoice(body.model);
+
+  return { input, input_type: inputType, image, history, sound_mode: soundMode, detail, model };
 }
 
 Deno.serve(async (req) => {
@@ -88,6 +96,7 @@ Deno.serve(async (req) => {
 
     console.log(
       `agent request input_type=${request.input_type} sound_mode=${request.sound_mode} detail=${request.detail} ` +
+        `model=${request.model} ` +
         `image=${request.image ? "yes" : "no"} history=${request.history.length}`,
     );
     const ctx: AgentContext = { supabase: client.supabase, request, deadlineAt: started + TOTAL_DEADLINE_MS };
@@ -95,7 +104,7 @@ Deno.serve(async (req) => {
       ? await describe(ctx)
       : request.input_type === "sound"
       ? await soundOnly(ctx)
-      : await converse(ctx);
+      : await withModelFallback(ctx, converseOpenRouter, converse, { notice: true });
     console.log(`agent ok in ${Date.now() - started}ms actions=${JSON.stringify(response.actions.map((a) => a.type))}`);
     return json(response);
   } catch (e) {

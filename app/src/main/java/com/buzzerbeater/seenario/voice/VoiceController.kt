@@ -236,6 +236,9 @@ class VoiceController(
             VoiceCommand.POWER_SAVE_OFF -> listener.onPowerSaveRequested(false)
             VoiceCommand.USAGE -> listener.onUsageRequested()
             VoiceCommand.USAGE_DETAILED -> listener.onDetailedUsageRequested()
+            VoiceCommand.MODEL_NEXT -> listener.onModelRequested(null)
+            VoiceCommand.MODEL_SELECT -> listener.onModelRequested(heard?.let(CommandParser::parseModel))
+            VoiceCommand.MODEL_INFO -> listener.onModelInfoRequested()
             VoiceCommand.UNKNOWN -> if (!heard.isNullOrBlank()) listener.onSpeechInput(heard)
         }
     }

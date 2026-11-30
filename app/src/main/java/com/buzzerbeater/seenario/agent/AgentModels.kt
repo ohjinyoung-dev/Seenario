@@ -52,6 +52,31 @@ enum class Detail(val wire: String) {
     FULL("full"),
 }
 
+/**
+ * 사용자가 고른 AI 모델. 기본은 [GEMINI]이고, 나머지는 서버가 OpenRouter 무료 모델로 부른다.
+ * 앱은 짧은 이름([wire])만 보내고 실제 모델 ID는 서버가 정한다. [label]은 안내와 화면에 쓰는 이름.
+ * 저장하지 않으므로 앱을 켜면 항상 [GEMINI]다.
+ */
+@Serializable
+enum class AiModel(val wire: String, val label: String) {
+    @SerialName("gemini")
+    GEMINI("gemini", "제미나이"),
+
+    @SerialName("gemma")
+    GEMMA("gemma", "젬마"),
+
+    @SerialName("nemotron")
+    NEMOTRON("nemotron", "네모트론");
+
+    /** "모델 바꿔줘": 제미나이 → 젬마 → 네모트론 → 제미나이. */
+    fun next(): AiModel = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        /** 모르는 값이나 null이면 기본값 [GEMINI]. */
+        fun fromWire(value: String?): AiModel = entries.firstOrNull { it.wire == value } ?: GEMINI
+    }
+}
+
 /** 대화 기록 한 줄. */
 @Serializable
 data class HistoryItem(
@@ -76,6 +101,8 @@ data class AgentRequest(
     @SerialName("sound_mode") val soundMode: SoundMode = SoundMode.OFF,
     /** 묘사 길이. 기본 모드면 brief. */
     val detail: Detail = Detail.FULL,
+    /** 사용자가 고른 AI 모델. describe, speech, sound 모두에 쓰인다. */
+    val model: AiModel = AiModel.GEMINI,
 )
 
 /** 에이전트 응답. [speech]는 TTS로 읽고 [display]는 화면에 보여 준다. */

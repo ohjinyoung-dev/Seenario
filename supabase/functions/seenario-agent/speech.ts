@@ -14,7 +14,8 @@ const MIN_ROUND_MS = 1_500;
 type Content = { role: "user" | "model"; parts: unknown[] };
 type FunctionCall = { id?: string; name: string; args?: Record<string, unknown> };
 
-export async function converse(ctx: AgentContext): Promise<AgentResponse> {
+/** [models]가 있으면 그 모델들만 부른다(젬마를 골랐을 때). */
+export async function converse(ctx: AgentContext, models?: readonly string[]): Promise<AgentResponse> {
   const { request } = ctx;
   const hasImage = !!request.image;
   const soundOn = request.sound_mode !== "off";
@@ -50,7 +51,7 @@ export async function converse(ctx: AgentContext): Promise<AgentResponse> {
     };
 
     const started = Date.now();
-    const result = await callGemini(body, { deadlineMs: left, preferModel });
+    const result = await callGemini(body, { deadlineMs: left, preferModel, models });
     if (!result.data) throw new AgentError(502, "gemini_failed");
     preferModel = result.model;
 

@@ -1,5 +1,6 @@
 package com.buzzerbeater.seenario.voice
 
+import com.buzzerbeater.seenario.agent.AiModel
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -184,5 +185,28 @@ class CommandParserTest {
         assertCommand(VoiceCommand.USAGE_DETAILED, "사용법 자세히 말해줘")
         assertCommand(VoiceCommand.USAGE_DETAILED, "자세한 도움말")
         assertCommand(VoiceCommand.DETAILED_DESCRIBE, "자세히 말해줘")
+    }
+
+    @Test
+    fun aiModel() {
+        assertCommand(VoiceCommand.MODEL_NEXT, "모델 바꿔줘")
+        assertCommand(VoiceCommand.MODEL_NEXT, "다른 모델로 해줘")
+        assertCommand(VoiceCommand.MODEL_SELECT, "젬마로 바꿔줘")
+        assertCommand(VoiceCommand.MODEL_SELECT, "네모트론 모델")
+        assertCommand(VoiceCommand.MODEL_SELECT, "제미나이로")
+        assertCommand(VoiceCommand.MODEL_SELECT, "gemma 모델 써줘")
+        assertCommand(VoiceCommand.MODEL_INFO, "지금 모델 뭐야?")
+        assertCommand(VoiceCommand.MODEL_INFO, "모델 목록 알려줘")
+        assertCommand(VoiceCommand.MODEL_INFO, "다른 모델 뭐 있어")
+        // 이름만 있는 질문은 에이전트로 보낸다.
+        assertCommand(VoiceCommand.UNKNOWN, "젬마가 뭐야?")
+        // 다른 명령은 그대로.
+        assertCommand(VoiceCommand.SOUND_AMBIENT, "환경음 켜")
+        assertCommand(VoiceCommand.EMOTIONAL_MODE, "감성 모드로 바꿔줘")
+
+        assertEquals(AiModel.GEMMA, CommandParser.parseModel("젬마로 바꿔줘"))
+        assertEquals(AiModel.NEMOTRON, CommandParser.parseModel("니모트론 모델"))
+        assertEquals(AiModel.GEMINI, CommandParser.parseModel("제미나이로"))
+        assertEquals(null, CommandParser.parseModel("모델 바꿔줘"))
     }
 }
