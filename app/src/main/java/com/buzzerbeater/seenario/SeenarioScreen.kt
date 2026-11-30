@@ -108,6 +108,9 @@ import com.buzzerbeater.seenario.sound.SoundModeSwipe
 import com.buzzerbeater.seenario.sound.SoundPlayer
 import com.buzzerbeater.seenario.sound.SoundRequester
 import com.buzzerbeater.seenario.voice.TalkBackSpeechMonitor
+import com.buzzerbeater.seenario.voice.DataStoreGuideFamiliarityStorage
+import com.buzzerbeater.seenario.voice.GuideCounts
+import com.buzzerbeater.seenario.voice.GuideFamiliarity
 import com.buzzerbeater.seenario.voice.UsageGuide
 import com.buzzerbeater.seenario.voice.VoiceCommandListener
 import com.buzzerbeater.seenario.voice.VoiceController
@@ -187,6 +190,12 @@ private object Session {
     /** 휴대폰에 저장된 "지난 모드". 프로세스당 하나만 만든다. */
     fun lastSoundMode(context: Context): LastSoundMode =
         lastSoundMode ?: LastSoundMode(DataStoreLastSoundModeStorage(context)).also { lastSoundMode = it }
+
+    private var guideFamiliarity: GuideFamiliarity? = null
+
+    /** 성공한 실행 횟수. 한 실행(프로세스)에 한 번만 세므로 프로세스당 하나만 만든다. */
+    fun guideFamiliarity(context: Context): GuideFamiliarity =
+        guideFamiliarity ?: GuideFamiliarity(DataStoreGuideFamiliarityStorage(context)).also { guideFamiliarity = it }
 }
 
 /**
@@ -207,15 +216,32 @@ class SeenarioController(
 
     private val powerManager = activity.getSystemService(PowerManager::class.java)
 
+    private val familiarity = Session.guideFamiliarity(activity.applicationContext)
+
+    /** 켤 때 읽은 성공한 실행 횟수. 읽기 전이면 null(처음 사용자로 본다). */
+    private var guideCounts by mutableStateOf<GuideCounts?>(null)
+
+    /** 지금 TalkBack 상태에서 조작에 익숙한 사용자인지. 시작 안내와 힌트 글을 줄인다. */
+    val guideFamiliar: Boolean
+        get() = guideCounts?.let { GuideFamiliarity.isFamiliar(it, talkBackOn) } == true
+
+    init {
+        // 힌트 글도 켤 때 횟수로 고르므로 시작 안내를 기다리지 않고 미리 읽는다.
+        activity.lifecycleScope.launch { guideCounts = familiarity.load() }
+    }
+
     /**
-     * 시작 안내 끝에 지난 모드가 환경음/배경음이면 다시 켜는 방법을 한 줄 붙인다.
+     * 익숙한 사용자면 짧은 시작 안내를 고른다.
+     * 끝에 지난 모드가 환경음/배경음이면 다시 켜는 방법을 한 줄 붙인다.
      * 휴대폰이 절전 모드면 절전 모드로 시작한다는 줄도 붙인다.
      */
     val voice = VoiceController(
         activity,
         this,
         requestPermissions = ::requestPermissions,
-        startupGreeting = { greeting ->
+        startupGreeting = { talkBack ->
+            val counts = familiarity.load().also { guideCounts = it }
+            val greeting = UsageGuide.greeting(talkBack, familiar = GuideFamiliarity.isFamiliar(counts, talkBack))
             PowerSavePolicy.startupGreeting(
                 SoundModePolicy.startupGreeting(greeting, lastSoundMode.get()),
                 systemPowerSave = powerManager?.isPowerSaveMode == true,
@@ -464,7 +490,25 @@ class SeenarioController(
      */
     fun onLongPressDescribe() {
         vibrate(LONG_PRESS_VIBRATION_MS)
+        recordGuideSuccess()
         onDescribeRequested()
+    }
+
+    /** 말을 알아들었으면(명령이든 질문이든) 성공한 실행으로 센다. */
+    override fun onVoiceInputRecognized() = recordGuideSuccess()
+
+    /**
+     * 성공한 실행으로 센다(한 실행에 한 번만, 지금 TalkBack 상태로). 화면 밀기는 세지 않는다.
+     * 이번 실행의 안내는 켤 때 횟수로 정하므로, 세기 전에 그 횟수를 읽어 둔다.
+     */
+    private fun recordGuideSuccess() {
+        val talkBack = talkBackOn
+        activity.lifecycleScope.launch {
+            guideCounts = familiarity.load()
+            if (familiarity.recordSuccess(talkBack)) {
+                Log.d(TAG, "성공한 실행 기록 (TalkBack ${if (talkBack) "켜짐" else "꺼짐"}, 켤 때 ${guideCounts?.of(talkBack)}번)")
+            }
+        }
     }
 
     /**
@@ -1032,7 +1076,7 @@ fun SeenarioScreen(controller: SeenarioController, modifier: Modifier = Modifier
     }
     val hint = when {
         missing.isNotEmpty() -> "권한이 필요해요. 화면을 누르면 다시 물어볼게요."
-        else -> UsageGuide.hint(controller.talkBackOn, voiceState.speechAvailable)
+        else -> UsageGuide.hint(controller.talkBackOn, voiceState.speechAvailable, controller.guideFamiliar)
     }
 
     // 시작 안내 중에는 접근성 정보를 비워서 TalkBack이 씨나리오 TTS와 겹쳐 읽지 않게 한다.

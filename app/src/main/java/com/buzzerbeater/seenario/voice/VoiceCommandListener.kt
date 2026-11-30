@@ -7,6 +7,9 @@ import com.buzzerbeater.seenario.agent.SoundMode
  * 항상 메인 스레드에서 호출된다.
  */
 interface VoiceCommandListener {
+    /** 말을 알아들었을 때(명령이든 질문이든) 명령을 처리하기 전에 호출된다. 사용자가 누르고 말하기를 해냈다는 신호. */
+    fun onVoiceInputRecognized() {}
+
     /**
      * 사용자가 "묘사해줘"라고 말했거나, 음성 인식을 못 쓰는 기기에서 화면을 탭했을 때 호출된다.
      * [heard]는 인식한 문장(없으면 null).
