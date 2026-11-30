@@ -518,7 +518,7 @@ class SeenarioController(
         Log.d(TAG, "자세한 사용법")
         show(
             UsageGuide.display(talkBackOn, voice.uiState.speechAvailable),
-            UsageGuide.detailedSpeech(),
+            UsageGuide.detailedSpeech(talkBackOn),
             yieldToTalkBack = true,
         )
         showingUsage = true
