@@ -22,6 +22,15 @@ class UsageGuideTest {
     }
 
     @Test
+    fun `화면 힌트는 질문하기와 길게 누르기, 사용법 부르는 법을 담는다`() {
+        val plain = UsageGuide.hint(talkBack = false, speechAvailable = true)
+        val talkBack = UsageGuide.hint(talkBack = true, speechAvailable = true)
+        assertTrue(plain.contains("궁금한 걸") && plain.contains("길게 누르면") && plain.contains("'사용법'"))
+        assertFalse(plain.contains("두 번 탭"))
+        assertTrue(talkBack.contains("궁금한 걸") && talkBack.contains("두 번 탭하고 누르고 있으면") && talkBack.contains("'사용법'"))
+    }
+
+    @Test
     fun `사용법은 TalkBack이면 두 손가락 밀기를 안내한다`() {
         val plain = UsageGuide.speech(talkBack = false, speechAvailable = true)
         val talkBack = UsageGuide.speech(talkBack = true, speechAvailable = true)
