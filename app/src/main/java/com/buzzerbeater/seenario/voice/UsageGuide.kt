@@ -18,26 +18,30 @@ object UsageGuide {
      * 음성 인식을 쓰는 기기의 시작 안내.
      * TalkBack에서 두 번 탭은 포커스가 있는 항목을 누르므로, 처음에 화면 가운데를 한 번 탭해 고르게 한다
      * (사용법을 말로 불렀다면 이미 할 줄 아는 것이라 사용법에는 넣지 않는다).
+     * 익숙한 사용자([familiar], [GuideFamiliarity])에게는 앱을 켤 때마다 듣지 않도록 첫 문장만 읽는다.
      */
-    fun greeting(talkBack: Boolean): String = if (talkBack) {
-        "씨나리오가 준비됐어요. 먼저 화면 가운데를 한 번 탭해 주세요. " +
-            "그다음 두 번 탭하고 '묘사해줘'라고 하거나, 주변에 대해 궁금한 걸 말해 보세요. " +
-            "처음이시면 '사용법'이라고 말해 보세요."
-    } else {
-        "씨나리오가 준비됐어요. 화면을 누르고 '묘사해줘'라고 하거나, 주변에 대해 궁금한 걸 말해 보세요. " +
-            "처음이시면 '사용법'이라고 말해 보세요."
+    fun greeting(talkBack: Boolean, familiar: Boolean = false): String = when {
+        familiar -> GREETING_READY
+        talkBack -> "$GREETING_READY 먼저 화면 가운데를 한 번 탭해 주세요. " +
+            "그다음 두 번 탭하고 '묘사해줘'라고 하거나, 주변에 대해 궁금한 걸 말해 보세요. $FIRST_TIME"
+        else -> "$GREETING_READY 화면을 누르고 '묘사해줘'라고 하거나, 주변에 대해 궁금한 걸 말해 보세요. $FIRST_TIME"
     }
 
     /**
      * 아무 결과도 없을 때 화면 아래쪽에 보이는 짧은 안내.
      * 계속 떠 있는 글이라 시작 안내(소리)와 달리 길게 누르기까지 조작 요약을 담는다.
+     * 익숙한 사용자([familiar])에게는 "처음이시면" 문장만 뺀다(오랜만에 켰을 때 조작을 찾는 곳이라 요약은 남긴다).
      */
-    fun hint(talkBack: Boolean, speechAvailable: Boolean): String = when {
-        !speechAvailable -> if (talkBack) "화면을 두 번 탭하면 주변을 묘사해 드려요." else "화면을 누르면 주변을 묘사해 드려요."
-        talkBack -> "화면을 두 번 탭하고 '묘사해줘'라고 하거나, 주변에 대해 궁금한 걸 말해 보세요. " +
-            "두 번 탭하고 누르고 있으면 바로 묘사해요. 처음이시면 '사용법'이라고 말해 보세요."
-        else -> "화면을 누르고 '묘사해줘'라고 하거나, 주변에 대해 궁금한 걸 말해 보세요. " +
-            "길게 누르면 바로 묘사해요. 처음이시면 '사용법'이라고 말해 보세요."
+    fun hint(talkBack: Boolean, speechAvailable: Boolean, familiar: Boolean = false): String {
+        if (!speechAvailable) {
+            return if (talkBack) "화면을 두 번 탭하면 주변을 묘사해 드려요." else "화면을 누르면 주변을 묘사해 드려요."
+        }
+        val summary = if (talkBack) {
+            "화면을 두 번 탭하고 '묘사해줘'라고 하거나, 주변에 대해 궁금한 걸 말해 보세요. 두 번 탭하고 누르고 있으면 바로 묘사해요."
+        } else {
+            "화면을 누르고 '묘사해줘'라고 하거나, 주변에 대해 궁금한 걸 말해 보세요. 길게 누르면 바로 묘사해요."
+        }
+        return if (familiar) summary else "$summary $FIRST_TIME"
     }
 
     /** 사용법(짧게)을 TTS로 읽을 문장. */
@@ -80,6 +84,9 @@ object UsageGuide {
             add(if (talkBack) "더 알고 싶으면 두 번 탭하고 '자세한 사용법'이라고 말해 주세요." else "더 알고 싶으면 '자세한 사용법'이라고 말해 주세요.")
         }
     }
+
+    private const val GREETING_READY = "씨나리오가 준비됐어요."
+    private const val FIRST_TIME = "처음이시면 '사용법'이라고 말해 보세요."
 
     /** 자세한 사용법: 질문 예시, 모드 종류와 바꾸는 말, 절전 모드, 사용법을 다시 부르는 밀기. */
     private fun detailedLines(talkBack: Boolean): List<String> = listOf(

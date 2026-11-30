@@ -31,6 +31,23 @@ class UsageGuideTest {
     }
 
     @Test
+    fun `익숙한 사용자에게는 시작 안내를 첫 문장만 읽는다`() {
+        assertEquals("씨나리오가 준비됐어요.", UsageGuide.greeting(talkBack = false, familiar = true))
+        assertEquals("씨나리오가 준비됐어요.", UsageGuide.greeting(talkBack = true, familiar = true))
+    }
+
+    @Test
+    fun `익숙한 사용자의 힌트 글은 처음이시면 문장만 뺀다`() {
+        for (talkBack in listOf(false, true)) {
+            val first = UsageGuide.hint(talkBack, speechAvailable = true, familiar = false)
+            val familiar = UsageGuide.hint(talkBack, speechAvailable = true, familiar = true)
+            assertTrue(first.endsWith("처음이시면 '사용법'이라고 말해 보세요."))
+            assertFalse(familiar.contains("처음이시면"))
+            assertEquals(first.removeSuffix(" 처음이시면 '사용법'이라고 말해 보세요."), familiar)
+        }
+    }
+
+    @Test
     fun `사용법은 TalkBack이면 두 손가락 밀기를 안내한다`() {
         val plain = UsageGuide.speech(talkBack = false, speechAvailable = true)
         val talkBack = UsageGuide.speech(talkBack = true, speechAvailable = true)

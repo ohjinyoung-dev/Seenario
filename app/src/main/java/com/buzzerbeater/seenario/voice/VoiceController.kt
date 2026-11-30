@@ -52,15 +52,16 @@ data class VoiceUiState(
  * [requestPermissions]를 넘기면 마이크 권한 요청을 직접 하지 않고 그쪽에 맡긴다
  * (카메라와 마이크 권한을 한 번에 묻기 위해). 이때는 시작할 때 자동으로 권한을 묻지 않는다.
  *
- * [startupGreeting]은 시작 안내 문장을 받아 덧붙일 말(예: 지난 모드 제안)을 붙여 돌려준다.
+ * [startupGreeting]은 읽는 순간 TalkBack이 켜져 있는지를 받아 시작 안내 전체를 돌려준다
+ * (익숙한 사용자면 짧은 안내를 고르고, 지난 모드 제안 같은 덧붙일 말을 붙인다).
  * 음성 인식을 쓰는 기기의 시작 안내에만 쓴다(말로 명령할 수 없는 기기에는 맞지 않아서).
- * 시작 안내는 읽는 순간 TalkBack이 켜져 있는지에 따라 [UsageGuide.greeting]에서 고른다.
+ * 1초 안에 받지 못하면 [UsageGuide.greeting]의 처음 사용자용 안내를 읽는다.
  */
 class VoiceController(
     private val activity: ComponentActivity,
     private val listener: VoiceCommandListener,
     private val requestPermissions: (() -> Unit)? = null,
-    private val startupGreeting: suspend (String) -> String = { it },
+    private val startupGreeting: suspend (talkBack: Boolean) -> String = { UsageGuide.greeting(it) },
 ) : DefaultLifecycleObserver {
 
     private val tts = TtsSpeaker(activity, ::onSpeakingChanged)
@@ -165,8 +166,9 @@ class VoiceController(
         }
         activity.lifecycleScope.launch {
             // 덧붙일 말을 잠깐만 기다리고, 늦으면 원래 안내만 읽는다.
-            val greeting = UsageGuide.greeting(talkBack = isTalkBackOn())
-            val text = withTimeoutOrNull(GREETING_EXTRA_WAIT_MS) { startupGreeting(greeting) } ?: greeting
+            val talkBack = isTalkBackOn()
+            val text = withTimeoutOrNull(GREETING_EXTRA_WAIT_MS) { startupGreeting(talkBack) }
+                ?: UsageGuide.greeting(talkBack)
             if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 // 기다리는 사이 앱을 벗어났으면 다음에 돌아왔을 때 안내한다.
                 greeted = false
@@ -200,6 +202,7 @@ class VoiceController(
         Log.d(TAG, "heard=\"$heard\" command=$command candidates=$candidates")
         uiState = uiState.copy(lastHeard = heard)
         updateStatus(VoiceStatus.IDLE)
+        listener.onVoiceInputRecognized()
         handleCommand(command, heard)
     }
 
