@@ -13,9 +13,21 @@ class UsageGuideTest {
         val talkBack = UsageGuide.greeting(talkBack = true)
         assertTrue(plain.startsWith("씨나리오가 준비됐어요."))
         assertTrue(talkBack.startsWith("씨나리오가 준비됐어요."))
-        assertTrue(plain.contains("'묘사해줘'") && plain.contains("'사용법'") && plain.contains("1초"))
+        assertTrue(plain.contains("'묘사해줘'") && plain.contains("궁금한 걸") && plain.contains("'사용법'"))
         assertFalse(plain.contains("두 번 탭"))
-        assertTrue(talkBack.contains("두 번 탭") && talkBack.contains("'사용법'"))
+        assertFalse(plain.contains("한 번 탭"))
+        assertTrue(talkBack.contains("두 번 탭") && talkBack.contains("궁금한 걸") && talkBack.contains("'사용법'"))
+        // TalkBack은 처음에 화면 가운데를 골라야 두 번 탭이 듣기 버튼에 간다.
+        assertTrue(talkBack.contains("먼저 화면 가운데를 한 번 탭해 주세요."))
+    }
+
+    @Test
+    fun `화면 힌트는 질문하기와 길게 누르기, 사용법 부르는 법을 담는다`() {
+        val plain = UsageGuide.hint(talkBack = false, speechAvailable = true)
+        val talkBack = UsageGuide.hint(talkBack = true, speechAvailable = true)
+        assertTrue(plain.contains("궁금한 걸") && plain.contains("길게 누르면") && plain.contains("'사용법'"))
+        assertFalse(plain.contains("두 번 탭"))
+        assertTrue(talkBack.contains("궁금한 걸") && talkBack.contains("두 번 탭하고 누르고 있으면") && talkBack.contains("'사용법'"))
     }
 
     @Test
@@ -23,29 +35,36 @@ class UsageGuideTest {
         val plain = UsageGuide.speech(talkBack = false, speechAvailable = true)
         val talkBack = UsageGuide.speech(talkBack = true, speechAvailable = true)
         assertFalse(plain.contains("두 손가락"))
-        assertTrue(talkBack.contains("두 손가락으로 화면을 옆으로"))
-        assertTrue(plain.contains("가운데에서 밀어"))
-        assertTrue(talkBack.contains("가운데에서 밀어"))
+        assertTrue(plain.contains("가운데에서 옆으로 밀면 모드가 바뀌어요."))
+        assertTrue(talkBack.contains("두 손가락으로 가운데에서 옆으로 밀면 모드가 바뀌어요."))
+        // 사용법을 말로 불렀다면 이미 두 번 탭할 줄 아니까 포커스 안내는 시작 안내에만 둔다.
+        assertFalse(talkBack.contains("한 번 탭"))
     }
 
     @Test
     fun `사용법 끝에 TalkBack 여부에 맞게 자세한 사용법 부르는 법을 알린다`() {
         assertTrue(
             UsageGuide.speech(talkBack = false, speechAvailable = true)
-                .endsWith("더 궁금하면 화면을 누르고 '자세한 사용법'이라고 말해 주세요."),
+                .endsWith("더 알고 싶으면 '자세한 사용법'이라고 말해 주세요."),
         )
         assertTrue(
             UsageGuide.speech(talkBack = true, speechAvailable = true)
-                .endsWith("더 궁금하면 화면을 두 번 탭하고 '자세한 사용법'이라고 말해 주세요."),
+                .endsWith("더 알고 싶으면 두 번 탭하고 '자세한 사용법'이라고 말해 주세요."),
         )
     }
 
     @Test
-    fun `자세한 사용법은 심화 내용을 읽는다`() {
-        val text = UsageGuide.detailedSpeech()
-        assertTrue(text.startsWith("자세한 사용법을 알려 드릴게요."))
-        assertTrue(text.contains("'다시'") && text.contains("감성 모드"))
-        assertFalse(UsageGuide.speech(talkBack = false, speechAvailable = true).contains("'다시'"))
+    fun `자세한 사용법은 질문 예시와 모드, 사용법 다시 듣기를 읽는다`() {
+        val plain = UsageGuide.detailedSpeech(talkBack = false)
+        val talkBack = UsageGuide.detailedSpeech(talkBack = true)
+        assertTrue(plain.startsWith("자세한 사용법을 알려 드릴게요."))
+        assertTrue(plain.contains("'앞에 뭐가 있어?'") && plain.contains("감성 모드") && plain.contains("'환경음 켜'"))
+        assertTrue(plain.contains("'자세히 묘사해줘'") && plain.contains("'절전 모드 켜'"))
+        assertTrue(plain.endsWith("가운데에서 위아래로 밀면 사용법을 다시 들을 수 있어요."))
+        assertFalse(plain.contains("두 손가락"))
+        assertTrue(talkBack.endsWith("두 손가락으로 가운데에서 위아래로 밀면 사용법을 다시 들을 수 있어요."))
+        // 질문 예시는 자세한 사용법에만 둔다.
+        assertFalse(UsageGuide.speech(talkBack = false, speechAvailable = true).contains("'앞에 뭐가 있어?'"))
     }
 
     @Test
