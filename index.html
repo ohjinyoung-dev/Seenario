@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seenario 사용성 테스트</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE  occasion, hushed and warm: a sunset you hear rather than see
+   IDEA   a scene card the app would "speak": picture + spoken caption bubble + play
+   PICTURE sunset sea, phone viewfinder framing it, caption bubble with play button
+   COLOUR  white ground, sunset coral field, deep sea teal for actions, ink near-black
+   TYPE    Noto Sans KR 900 display + 400/700 text (high legibility for low vision)
+   LAYOUT  laptop: title+actions left, scene right; phone: title, scene, actions; form one calm column */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1619);--ink:light-dark(#16110e,#f4efe9);--soft:light-dark(#5a4d45,#c7bdb4);--coral:light-dark(#ff6a3d,#ff7d55);--sand:light-dark(#fff1e6,#1c2a2f);--sea:light-dark(#0b5d6b,#62d0c6);--onsea:light-dark(#ffffff,#08262b);--line:light-dark(#e7d9cd,#2f4248);--panel:light-dark(#fffaf5,#132126);--err:light-dark(#b3261e,#ff9a8f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(32px,5vw,72px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+.skip{position:absolute;left:12px;top:-60px;background:var(--sea);color:var(--onsea);padding:12px 16px;border-radius:10px;z-index:9}
+.skip:focus{top:12px}
+:focus-visible{outline:4px solid var(--coral);outline-offset:3px}
+h1,h2,h3{line-height:1.12;letter-spacing:-.02em;text-wrap:balance;margin:0}
+h1{font-size:clamp(34px,5.2vw,54px);font-weight:900}
+h2{font-size:clamp(28px,3.6vw,38px);font-weight:900;margin-bottom:12px}
+h3{font-size:21px;font-weight:700}
+p{margin:0 0 12px}
+.lead{font-size:19px;color:var(--soft);max-width:34em}
+nav.top{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;justify-content:space-between;padding:14px max(5vw,16px);border-bottom:1px solid var(--line)}
+.brand{font-weight:900;font-size:22px;color:var(--ink);text-decoration:none}
+.brand b{color:var(--coral)}
+nav.top ul{display:flex;flex-wrap:wrap;gap:4px 18px;list-style:none;margin:0;padding:0}
+nav.top a{color:var(--ink);font-weight:700;text-decoration:none;padding:10px 2px;display:inline-block}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:clamp(24px,4vw,56px);align-items:center}
+.btns{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:56px;padding:12px 26px;border-radius:999px;font:700 18px/1.2 inherit;font-family:inherit;text-decoration:none;border:3px solid var(--sea);background:var(--sea);color:var(--onsea);cursor:pointer}
+.btn.ghost{background:transparent;color:var(--ink)}
+.btn:hover{filter:brightness(1.08)}
+.btn[disabled]{opacity:.55;cursor:wait}
+.meta{margin-top:16px;color:var(--soft);font-size:15px}
+.scene{position:relative;border-radius:28px;overflow:hidden;aspect-ratio:5/4;background:#ffb07a}
+.scene>svg{position:absolute;inset:0;width:100%;height:100%}
+.bubble{position:absolute;left:5%;top:6%;right:24%;background:#fff;color:#16110e;border-radius:20px;padding:16px 18px;box-shadow:0 6px 0 rgba(0,0,0,.12)}
+.bubble small{display:block;color:#0b5d6b;font-weight:700;font-size:14px;margin-bottom:4px}
+.bubble p{font-size:16px;line-height:1.55;margin:0 0 10px}
+.play{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 16px;border-radius:999px;border:0;background:#0b5d6b;color:#fff;font:700 15px/1 inherit;font-family:inherit;cursor:pointer}
+.play[aria-pressed=true]{background:#ff6a3d;color:#16110e}
+.bubble .vers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.bubble .play{justify-content:center;padding:8px 10px;font-size:14px}
+.ico{width:14px;height:14px;flex:none}
+.quote{background:var(--coral);color:#16110e}
+.quote .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start}
+.quote h2{font-size:clamp(28px,3.4vw,40px)}
+.quote p{font-size:18px}
+.diff{list-style:none;padding:0;margin:0;display:grid;gap:12px}
+.diff li{background:#fff;border-radius:16px;padding:16px 18px}
+.diff b{display:block;font-size:18px}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;list-style:none;padding:0;margin:20px 0 0;counter-reset:s}
+.steps li{background:var(--sand);border-radius:18px;padding:20px;counter-increment:s}
+.steps li::before{content:counter(s);display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--sea);color:var(--onsea);font-weight:900;margin-bottom:10px}
+form{max-width:760px}
+fieldset{border:1px solid var(--line);border-radius:18px;padding:18px 18px 10px;margin:0 0 18px;background:var(--panel)}
+legend{font-weight:700;font-size:18px;padding:0 6px}
+.req{color:var(--err);white-space:nowrap}
+.opt{color:var(--soft);font-weight:400;font-size:15px;white-space:nowrap}
+.choice{display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 8px;border-radius:10px;cursor:pointer}
+.choice:hover{background:var(--sand)}
+.choice input{width:24px;height:24px;flex:none;accent-color:var(--sea);margin:0}
+.scale{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.scale .choice{flex-direction:column;gap:4px;text-align:center;font-size:15px;line-height:1.3;padding:10px 4px;border:1px solid var(--line);background:var(--bg)}
+.scale .choice:has(input:checked){border-color:var(--sea);outline:2px solid var(--sea)}
+h4{font-size:20px;font-weight:700;line-height:1.25;margin:0}
+.part{font-size:24px;font-weight:900;margin:34px 0 14px;padding-top:18px;border-top:3px solid var(--coral)}
+.vers{display:flex;flex-wrap:wrap;gap:8px}
+.sample{border:2px solid var(--line);border-radius:22px;padding:20px;margin:0 0 22px;background:var(--bg)}
+.sample .head{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.sample blockquote{margin:0 0 14px;padding:14px 16px;border-radius:14px;background:var(--sand);font-size:16px}
+.sample fieldset{margin-bottom:12px}
+textarea,input[type=tel]{width:100%;font:16px/1.5 inherit;font-family:inherit;padding:12px 14px;border:2px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+textarea{min-height:130px;resize:vertical}
+label.field{display:block;font-weight:700;margin:6px 0}
+.note{font-size:15px;color:var(--soft)}
+.privacy{font-size:15px;background:var(--sand);border-radius:14px;padding:14px 16px;margin:10px 0}
+.privacy dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:0}
+.privacy dt{font-weight:700;white-space:nowrap}
+.privacy dd{margin:0}
+.status{margin-top:14px;font-weight:700;min-height:1.6em}
+.status.bad{color:var(--err)}
+.done{border:3px solid var(--sea);border-radius:22px;padding:24px;background:var(--panel)}
+.hidden{display:none !important}
+footer{border-top:1px solid var(--line);color:var(--soft);font-size:15px}
+@media(max-width:860px){.hero,.quote .wrap{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.scene{aspect-ratio:auto;overflow:visible;background:transparent}.scene>svg{position:relative;display:block;height:auto;aspect-ratio:5/4;border-radius:28px}.bubble{position:relative;left:auto;top:auto;right:auto;margin:-48px 12px 0;padding:14px 16px}}
+@media(max-width:600px){nav.top ul{gap:0 14px}.bubble p{font-size:15px}.scale{gap:4px}.scale .choice{font-size:13px;padding:8px 2px}.btn{width:100%}}
+@media(prefers-reduced-motion:no-preference){.sun{animation:glow 6s ease-in-out infinite alternate}@keyframes glow{to{opacity:.82}}}
+</style>
+</head>
+<body>
+<a class="skip" href="#survey">설문으로 바로 가기</a>
+<nav class="top" aria-label="주요 메뉴">
+  <a class="brand" href="#top">See<b>nario</b></a>
+  <ul>
+    <li><a href="#about">무엇이 다른가요</a></li>
+    <li><a href="#how">참여 방법</a></li>
+    <li><a href="#survey">설문하기</a></li>
+  </ul>
+</nav>
+
+<main id="top">
+<section class="band" aria-labelledby="h-hero">
+  <div class="wrap hero">
+    <div>
+      <h1 id="h-hero">길 안내 말고, 오늘의 풍경을 들려드릴게요.</h1>
+      <p class="lead" style="margin-top:18px">Seenario는 화면을 누르고 "묘사해줘"라고 말하면 카메라에 비친 공간의 분위기를 라디오처럼 들려주는 안드로이드 앱이에요. 묘사에 어울리는 소리를 함께 트는 환경음 모드와 음악을 함께 트는 배경음 모드도 있어요.</p>
+      <p class="lead">앱이 실제로 들려주는 안내와 묘사를 듣고, 쓰기 쉬운지와 두 소리 모드가 도움이 되는지 알려 주세요. 약 7분 걸려요.</p>
+      <div class="btns">
+        <a class="btn" href="#survey">들어보고 설문하기</a>
+        <a class="btn ghost" href="#install">Android 앱 직접 써보기</a>
+      </div>
+      <p class="meta" id="meta"></p>
+    </div>
+    <div class="scene" role="group" aria-label="예시 장면: 해 질 녘 바닷가">
+      <svg viewBox="0 0 500 400" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff8a5c"/><stop offset=".7" stop-color="#ffc58f"/></linearGradient>
+          <linearGradient id="sea1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b7f8a"/><stop offset="1" stop-color="#0b4652"/></linearGradient>
+          <linearGradient id="path" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd6a8" stop-opacity=".95"/><stop offset="1" stop-color="#ffb27a" stop-opacity="0"/></linearGradient>
+        </defs>
+        <rect width="500" height="400" fill="url(#sky)"/>
+        <circle class="sun" cx="330" cy="246" r="46" fill="#fff1d0"/>
+        <circle cx="330" cy="246" r="70" fill="#fff1d0" opacity=".25"/>
+        <rect y="248" width="500" height="152" fill="url(#sea1)"/>
+        <path d="M296 250h68l60 150H236z" fill="url(#path)" opacity=".7"/>
+        <path d="M0 360q80-26 170-8t180-6 150 4V400H0z" fill="#f3d2a6"/>
+        <path d="M0 360q80-26 170-8t180-6 150 4" fill="none" stroke="#fff" stroke-width="5" opacity=".8"/>
+        <g fill="none" stroke="#3a2a22" stroke-width="3" stroke-linecap="round"><path d="M392 160q8-8 16 0q8-8 16 0"/><path d="M430 186q6-6 12 0q6-6 12 0"/></g>
+        <g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".9"><path d="M210 190v-30h30"/><path d="M420 190v-30h-30"/><path d="M210 320v30h30"/><path d="M420 320v30h-30"/></g>
+      </svg>
+      <div class="bubble">
+        <small>Seenario가 읽어주는 말</small>
+        <p id="heroText" data-say="scene1"></p>
+        <div class="vers">
+          <button class="play" type="button" data-sample="scene1" data-ver="basic" aria-pressed="false"></button>
+          <button class="play" type="button" data-sample="scene1" data-ver="emo" aria-pressed="false"></button>
+          <button class="play" type="button" data-sample="scene1" data-ver="env" aria-pressed="false"></button>
+          <button class="play" type="button" data-sample="scene1" data-ver="music" aria-pressed="false"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band quote" id="about" aria-labelledby="h-about">
+  <div class="wrap">
+    <div>
+      <h2 id="h-about">"앞에 뭐가 있는지"보다 "지금 여기가 어떤 곳인지"</h2>
+      <p>장애물과 방향을 알려주는 보조 앱은 이미 여러 개 있어요. 저희는 그다음 질문에서 출발했어요. 여행지에서, 산책길에서, 창가 자리에서 함께 간 사람이 "와, 예쁘다" 할 때 그 장면을 같이 느낄 수 있으면 좋겠다고요.</p>
+      <p>Seenario는 보행 안내 앱이 아니에요. 길을 걸을 때는 지팡이와 보행 보조 앱을 함께 써 주세요.</p>
+    </div>
+    <ul class="diff">
+      <li><b>기본 모드와 감성 모드</b>기본 모드는 무엇이 있는지 1~2문장으로 짧게, 감성 모드는 빛과 계절감까지 3~4문장으로 자세히 묘사해요.</li>
+      <li><b>환경음 모드와 배경음 모드</b>환경음 모드는 분위기에 맞는 소리를, 배경음 모드는 음악을 함께 틀어요. 이미 들리는 실제 소리와 겹치지 않게 골라요.</li>
+      <li><b>이어서 물어보기</b>"앞에 뭐가 있어?", "여기 분위기 어때?"처럼 묻고, 이어서 또 물어볼 수 있어요.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="band" id="how" aria-labelledby="h-how">
+  <div class="wrap">
+    <h2 id="h-how">참여 방법은 두 가지예요</h2>
+    <p class="lead">편한 쪽을 고르시면 돼요. 앱을 설치하지 않고 들어만 보셔도 큰 도움이 돼요.</p>
+    <ol class="steps">
+      <li><h3>들어보고 답하기</h3><p>아래 설문에서 사용 안내와 예시 장면 2개를 듣고 바로 답해 주세요. 설치할 것은 없어요.</p></li>
+      <li id="install" tabindex="-1"><h3>앱 직접 써보기</h3><p id="installText"></p></li>
+      <li><h3>의견은 바로 반영돼요</h3><p>이름이나 연락처는 묻지 않아요. 남겨 주신 답은 12월 본선 전까지 안내 문구와 묘사 길이, 두 모드를 고치는 데 바로 써요.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band" id="survey" aria-labelledby="h-survey" style="background:var(--sand)">
+  <div class="wrap">
+    <h2 id="h-survey">사용성 설문</h2>
+    <p class="lead" id="surveyLead"></p>
+    <p class="note" id="sampleNote"></p>
+
+    <form id="form" novalidate>
+      <h3 class="part">먼저 간단히 여쭤볼게요</h3>
+      <fieldset id="f-mode">
+        <legend>어떤 방식으로 참여하셨나요? <span class="req">필수</span></legend>
+        <label class="choice"><input type="radio" name="mode" value="들어보고 답함" id="mode-a">이 페이지에서 들어보고 답해요</label>
+        <label class="choice"><input type="radio" name="mode" value="앱 직접 사용" id="mode-b">앱을 설치해서 직접 써 봤어요</label>
+      </fieldset>
+      <fieldset>
+        <legend>시력 상태를 알려주세요 <span class="opt">선택</span></legend>
+        <label class="choice"><input type="radio" name="vision" value="전맹" id="v1">전맹</label>
+        <label class="choice"><input type="radio" name="vision" value="저시력" id="v2">저시력</label>
+        <label class="choice"><input type="radio" name="vision" value="기타" id="v3">기타</label>
+        <label class="choice"><input type="radio" name="vision" value="응답 안 함" id="v4">답하지 않을게요</label>
+      </fieldset>
+      <fieldset>
+        <legend>평소 휴대폰에서 쓰는 화면 읽기 기능은요? <span class="opt">선택</span></legend>
+        <label class="choice"><input type="radio" name="reader" value="TalkBack" id="r1">TalkBack (안드로이드)</label>
+        <label class="choice"><input type="radio" name="reader" value="VoiceOver" id="r2">VoiceOver (아이폰)</label>
+        <label class="choice"><input type="radio" name="reader" value="사용 안 함" id="r3">쓰지 않아요</label>
+        <label class="choice"><input type="radio" name="reader" value="기타" id="r4">기타</label>
+      </fieldset>
+      <fieldset id="f-speed">
+        <legend>듣기 편한 읽기 속도를 골라 주세요 <span class="opt">선택</span></legend>
+        <p class="note" style="margin:0 6px 8px">고르신 속도로 이 페이지의 안내와 묘사를 읽어 드려요. 실제 앱은 휴대폰 설정의 "텍스트 음성 변환" 속도로 읽어요. 듣다가 언제든 바꾸셔도 돼요.</p>
+        <label class="choice"><input type="radio" name="speed" value="느리게" id="sp1">느리게</label>
+        <label class="choice"><input type="radio" name="speed" value="보통" id="sp2" checked>보통</label>
+        <label class="choice"><input type="radio" name="speed" value="빠르게" id="sp3">빠르게</label>
+        <label class="choice"><input type="radio" name="speed" value="아주 빠르게" id="sp4">아주 빠르게</label>
+        <div class="vers" style="margin:6px 8px 8px"><button class="play" type="button" data-sample="speed" data-ver="rate" aria-pressed="false"></button></div>
+      </fieldset>
+
+      <h3 class="part">첫째, 안내를 듣고 쓸 수 있을까요?</h3>
+      <fieldset id="f-track">
+        <legend>어떤 방식으로 쓰실 때의 안내를 들어보시겠어요? <span class="req">필수</span></legend>
+        <p class="note" style="margin:0 6px 8px">앱은 TalkBack이 켜져 있는지에 따라 조작 방법과 안내 문장이 달라요. 평소 쓰시는 쪽을 골라 주세요.</p>
+        <label class="choice"><input type="radio" name="guide_ver" value="TalkBack 켬" id="g-tb" checked>TalkBack을 켜고 쓸 때의 안내</label>
+        <label class="choice"><input type="radio" name="guide_ver" value="TalkBack 끔" id="g-plain">TalkBack 없이 쓸 때의 안내 (기본)</label>
+      </fieldset>
+      <p class="note" id="guideVer" role="status"></p>
+      <article class="sample" aria-labelledby="sh-intro">
+        <div class="head"><h4 id="sh-intro">앱을 처음 켜면 나오는 시작 안내</h4>
+          <div class="vers"><button class="play" type="button" data-sample="intro" data-ver="voice" aria-pressed="false"></button></div></div>
+        <blockquote data-text="intro"></blockquote>
+        <fieldset><legend>시작 안내의 길이는 어땠나요?</legend><div class="scale" data-scale="intro_len" data-lead="시작 안내 길이" data-type="len"></div></fieldset>
+      </article>
+      <article class="sample" aria-labelledby="sh-howto">
+        <div class="head"><h4 id="sh-howto">"사용법"이라고 말하면 나오는 사용법</h4>
+          <div class="vers"><button class="play" type="button" data-sample="howto" data-ver="voice" aria-pressed="false"></button></div></div>
+        <blockquote data-text="howto"></blockquote>
+        <fieldset><legend>사용법을 듣고 조작 방법이 이해됐나요?</legend><div class="scale" data-scale="howto_understand" data-lead="사용법 설명 이해"></div></fieldset>
+        <fieldset><legend>사용법의 길이는 어땠나요?</legend><div class="scale" data-scale="howto_len" data-lead="사용법 길이" data-type="len"></div></fieldset>
+      </article>
+      <article class="sample" aria-labelledby="sh-detail">
+        <div class="head"><h4 id="sh-detail">"자세한 사용법"이라고 말하면 나오는 설명</h4>
+          <div class="vers"><button class="play" type="button" data-sample="detail" data-ver="voice" aria-pressed="false"></button></div></div>
+        <blockquote data-text="detail"></blockquote>
+        <fieldset><legend>자세한 사용법을 듣고 모드와 말로 하는 명령이 이해됐나요?</legend><div class="scale" data-scale="detail_understand" data-lead="자세한 사용법 이해"></div></fieldset>
+        <fieldset><legend>자세한 사용법의 길이는 어땠나요?</legend><div class="scale" data-scale="detail_len" data-lead="자세한 사용법 길이" data-type="len"></div></fieldset>
+      </article>
+      <fieldset><legend>이 안내들만 듣고 혼자서 앱을 써 볼 수 있을 것 같나요?</legend><div class="scale" data-scale="guide_alone" data-lead="혼자 사용 가능"></div></fieldset>
+      <fieldset><legend>안내에서 헷갈리거나 빠졌다고 느낀 부분이 있나요? <span class="opt">선택</span></legend>
+        <label class="field" for="guide_etc">안내에 대한 의견</label>
+        <textarea id="guide_etc" name="guide_etc"></textarea>
+      </fieldset>
+
+      <h3 class="part">둘째, 환경음과 배경음은 도움이 될까요?</h3>
+      <p class="note">Seenario는 경진대회 출품을 위해 만든 앱이라 유료 음원을 쓸 수 없어요. 그래서 지금 앱에 들어 있는 환경음과 배경음은 종류가 많지 않아요. 이 기능이 있으면 좋을지 판단하시기 쉽도록, 앱이 감성 모드에서 들려줄 묘사와 소리를 예시로 만들어 두었어요. 실제 앱의 소리와는 다를 수 있어요. 장면마다 짧게 말하는 기본 모드, 자세히 말하는 감성 모드, 그리고 감성 모드 묘사에 소리를 더한 환경음 버전과 배경음 버전을 들어보세요.</p>
+      <div id="samples"></div>
+
+      <fieldset><legend>감성 모드 묘사의 길이는 어땠나요?</legend><div class="scale" data-scale="desc_len" data-lead="감성 모드 묘사 길이" data-type="len"></div></fieldset>
+      <fieldset id="f-prefer">
+        <legend>두 장면을 들어보니 어떤 방식으로 쓰고 싶으세요? <span class="req">필수</span></legend>
+        <label class="choice"><input type="radio" name="prefer" value="환경음 모드" id="p1">환경음 모드 (현장 소리)</label>
+        <label class="choice"><input type="radio" name="prefer" value="배경음 모드" id="p2">배경음 모드 (음악)</label>
+        <label class="choice"><input type="radio" name="prefer" value="상황에 따라 골라서" id="p3">상황에 따라 골라서 쓰고 싶어요</label>
+        <label class="choice"><input type="radio" name="prefer" value="소리 없이 묘사만" id="p4">소리 없이 묘사만 듣고 싶어요</label>
+      </fieldset>
+      <fieldset>
+        <legend>소리가 묘사를 알아듣는 데 방해가 됐나요? <span class="opt">선택</span></legend>
+        <label class="choice"><input type="radio" name="disturb" value="전혀 아님" id="d1">전혀 방해되지 않았어요</label>
+        <label class="choice"><input type="radio" name="disturb" value="조금" id="d2">조금 방해됐어요</label>
+        <label class="choice"><input type="radio" name="disturb" value="많이" id="d3">많이 방해됐어요</label>
+      </fieldset>
+      <fieldset>
+        <legend>그렇게 고르신 이유가 있다면 들려주세요 <span class="opt">선택</span></legend>
+        <label class="field" for="prefer_why">고른 이유</label>
+        <textarea id="prefer_why" name="prefer_why"></textarea>
+      </fieldset>
+
+      <div id="appPart" class="hidden">
+        <h3 class="part">앱을 직접 써 보신 분께</h3>
+        <fieldset><legend>실제 앱 조작은 쉬웠나요?</legend><div class="scale" data-scale="app_easy" data-lead="앱 조작 쉬움"></div></fieldset>
+        <fieldset>
+          <legend>불편했던 점을 모두 골라 주세요 <span class="opt">선택</span></legend>
+          <label class="choice"><input type="checkbox" name="trouble" value="설치 과정" id="tr1">설치 과정이 어려웠어요</label>
+          <label class="choice"><input type="checkbox" name="trouble" value="첫 안내가 부족" id="tr2">처음 안내만으로는 쓰는 법을 몰랐어요</label>
+          <label class="choice"><input type="checkbox" name="trouble" value="스와이프 조작" id="tr3">스와이프 조작이 헷갈렸어요</label>
+          <label class="choice"><input type="checkbox" name="trouble" value="TalkBack과 충돌" id="tr4">TalkBack을 켠 상태에서 조작이 잘 안 됐어요</label>
+          <label class="choice"><input type="checkbox" name="trouble" value="대기 시간" id="tr5">결과가 나오기까지 오래 걸렸어요</label>
+          <label class="choice"><input type="checkbox" name="trouble" value="모드 전환" id="tr6">환경음과 배경음 모드를 바꾸기 어려웠어요</label>
+          <label class="field" for="trouble_etc">그 밖에 불편했던 점</label>
+          <textarea id="trouble_etc" name="trouble_etc"></textarea>
+        </fieldset>
+      </div>
+
+      <h3 class="part">마지막으로</h3>
+      <fieldset id="f-continue">
+        <legend>Seenario가 정식으로 나오면 써 보실 생각이 있나요? <span class="req">필수</span></legend>
+        <div class="scale" data-scale="continue" data-lead="사용 의향"></div>
+      </fieldset>
+      <fieldset>
+        <legend>하고 싶은 말이 있으면 자유롭게 남겨 주세요 <span class="opt">선택</span></legend>
+        <label class="field" for="comment">자유 의견</label>
+        <textarea id="comment" name="comment"></textarea>
+      </fieldset>
+
+
+      <button class="btn" type="submit" id="submit">설문 제출하기</button>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+    </form>
+    <div class="done hidden" id="done" tabindex="-1">
+      <h3>제출이 끝났어요. 정말 감사합니다.</h3>
+      <p style="margin-top:8px">남겨 주신 의견은 본선 발표 전까지 앱을 고치는 데 바로 쓸게요.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="band">
+  <div class="wrap">
+    <p><b>Seenario</b> · 명지전문대학교 AI:ON 2026 본선 진출팀 '버저비터'</p>
+    <p id="contact"></p>
+  </div>
+</footer>
+
+<script>
+{
+/* ===== 팀에서 바꿀 곳 ===== */
+const CONFIG = {
+  endpoint: '',          // Google Apps Script 웹 앱 URL (비워두면 미리보기 모드)
+  apkUrl: '',            // APK 다운로드 링크 (구글 드라이브 공유 링크 등)
+  version: '',           // 예: '버전 0.9 · 28 MB'
+  deadline: '2026-12-06T23:59:59+09:00',
+  deadlineText: '12월 6일(일) 밤 12시까지',
+  contact: ''            // 문의 이메일, 비우면 게시판 댓글 안내
+};
+/* 앱 코드(voice/UsageGuide.kt, PR #34 기준)의 문구 그대로. tb = TalkBack 켬, plain = TalkBack 끔. 음성 인식 되는 기기, 처음 쓰는 사용자 기준 */
+const GUIDES = {
+  intro: {title:'시작 안내', audio:'',
+    tb:"씨나리오가 준비됐어요. 먼저 화면 가운데를 한 번 탭해 주세요. 그다음 두 번 탭하고 '묘사해줘'라고 하거나, 주변에 대해 궁금한 걸 말해 보세요. 처음이시면 '사용법'이라고 말해 보세요.",
+    plain:"씨나리오가 준비됐어요. 화면을 누르고 '묘사해줘'라고 하거나, 주변에 대해 궁금한 걸 말해 보세요. 처음이시면 '사용법'이라고 말해 보세요."},
+  howto: {title:'사용법', audio:'',
+    tb:"사용법을 알려 드릴게요. 화면을 두 번 탭하고 '묘사해줘'라고 하거나, 주변에 대해 궁금한 걸 말해 보세요. 두 번 탭하고 누르고 있으면 바로 묘사해요. 두 손가락으로 가운데에서 옆으로 밀면 모드가 바뀌어요. 더 알고 싶으면 두 번 탭하고 '자세한 사용법'이라고 말해 주세요.",
+    plain:"사용법을 알려 드릴게요. 화면을 누르고 '묘사해줘'라고 하거나, 주변에 대해 궁금한 걸 말해 보세요. 길게 누르면 바로 묘사해요. 가운데에서 옆으로 밀면 모드가 바뀌어요. 더 알고 싶으면 '자세한 사용법'이라고 말해 주세요."},
+  detail: {title:'자세한 사용법', audio:'',
+    tb:"자세한 사용법을 알려 드릴게요. '앞에 뭐가 있어?', '여기 분위기 어때?'처럼 물어볼 수 있고, 이어서 물어봐도 돼요. 모드는 네 가지예요. 기본은 짧게, 감성은 자세히 묘사해요. 환경음은 분위기에 맞는 소리를, 배경음은 음악을 함께 틀어요. '감성 모드', '환경음 켜', '소리 꺼'처럼 말해도 바뀌어요. '자세히 묘사해줘'라고 하면 감성 모드로, '간단하게 묘사해줘'라고 하면 기본 모드로 바꿔서 묘사해요. '절전 모드 켜'라고 하면 배터리를 아껴요. 두 손가락으로 가운데에서 위아래로 밀면 사용법을 다시 들을 수 있어요.",
+    plain:"자세한 사용법을 알려 드릴게요. '앞에 뭐가 있어?', '여기 분위기 어때?'처럼 물어볼 수 있고, 이어서 물어봐도 돼요. 모드는 네 가지예요. 기본은 짧게, 감성은 자세히 묘사해요. 환경음은 분위기에 맞는 소리를, 배경음은 음악을 함께 틀어요. '감성 모드', '환경음 켜', '소리 꺼'처럼 말해도 바뀌어요. '자세히 묘사해줘'라고 하면 감성 모드로, '간단하게 묘사해줘'라고 하면 기본 모드로 바꿔서 묘사해요. '절전 모드 켜'라고 하면 배터리를 아껴요. 가운데에서 위아래로 밀면 사용법을 다시 들을 수 있어요."},
+  speed: {title:'읽기 속도', audio:'',
+    tb:"이 속도로 읽어 드릴게요. 듣기 편하신지 확인해 보세요.",
+    plain:"이 속도로 읽어 드릴게요. 듣기 편하신지 확인해 보세요."}
+};
+/* 읽기 속도(브라우저 음성 기준 배속). 실제 앱은 휴대폰 TTS 설정 속도를 따른다. */
+const RATE = {'느리게':.8,'보통':1,'빠르게':1.4,'아주 빠르게':1.8};
+const rate = ()=>RATE[document.querySelector('input[name=speed]:checked')?.value]||1;
+/* 예시 장면 2개: 앱이 감성 모드에서 들려줄 묘사를 예시로 만든 것(앱 실제 출력 아님).
+   brief = 기본 모드(1~2문장), text = 감성 모드(3~4문장, 환경음·배경음도 이 문장)
+   env/music = 녹음 mp3 경로(비우면 브라우저 음성 + 합성 소리로 재생), art = 그림 */
+const ART = {
+  scene1:`<svg viewBox="0 0 500 400" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="a1sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff8a5c"/><stop offset=".7" stop-color="#ffc58f"/></linearGradient><linearGradient id="a1sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b7f8a"/><stop offset="1" stop-color="#0b4652"/></linearGradient><linearGradient id="a1path" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd6a8" stop-opacity=".95"/><stop offset="1" stop-color="#ffb27a" stop-opacity="0"/></linearGradient></defs><rect width="500" height="400" fill="url(#a1sky)"/><circle class="sun" cx="330" cy="246" r="46" fill="#fff1d0"/><circle cx="330" cy="246" r="70" fill="#fff1d0" opacity=".25"/><rect y="248" width="500" height="152" fill="url(#a1sea)"/><path d="M296 250h68l60 150H236z" fill="url(#a1path)" opacity=".7"/><path d="M0 360q80-26 170-8t180-6 150 4V400H0z" fill="#f3d2a6"/><path d="M0 360q80-26 170-8t180-6 150 4" fill="none" stroke="#fff" stroke-width="5" opacity=".8"/><g fill="none" stroke="#3a2a22" stroke-width="3" stroke-linecap="round"><path d="M392 160q8-8 16 0q8-8 16 0"/><path d="M430 186q6-6 12 0q6-6 12 0"/></g><g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".9"><path d="M210 190v-30h30"/><path d="M420 190v-30h-30"/><path d="M210 320v30h30"/><path d="M420 320v30h-30"/></g></svg>`,
+  scene2:`<svg viewBox="0 0 500 400" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="a2sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fd0ec"/><stop offset="1" stop-color="#d9f1f7"/></linearGradient><linearGradient id="a2grass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8cc66a"/><stop offset="1" stop-color="#5e9c47"/></linearGradient><linearGradient id="a2path" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ead7b0"/><stop offset="1" stop-color="#d8bb86"/></linearGradient></defs><rect width="500" height="400" fill="url(#a2sky)"/><circle class="sun" cx="440" cy="62" r="26" fill="#fff6c9"/><circle cx="440" cy="62" r="42" fill="#fff6c9" opacity=".35"/><g fill="#fff" opacity=".9"><ellipse cx="300" cy="200" rx="40" ry="11"/><ellipse cx="322" cy="191" rx="24" ry="11"/></g><path d="M0 240q120-40 250-10t250-15V400H0z" fill="#a6d384"/><path d="M0 270q140-30 260 0t240-10V400H0z" fill="url(#a2grass)"/><path d="M232 270q-20 50-120 130h170q-10-70 0-130z" fill="url(#a2path)"/><g><rect x="56" y="215" width="12" height="70" fill="#7a5532"/><circle cx="62" cy="198" r="40" fill="#4f8f45"/><circle cx="40" cy="215" r="26" fill="#5ea353"/><circle cx="86" cy="213" r="28" fill="#5ea353"/></g><g><rect x="420" y="200" width="14" height="85" fill="#7a5532"/><circle cx="427" cy="178" r="46" fill="#4f8f45"/><circle cx="400" cy="200" r="30" fill="#5ea353"/><circle cx="458" cy="198" r="30" fill="#5ea353"/></g><g transform="translate(305 300)"><rect width="86" height="9" rx="3" fill="#a0673a"/><rect y="-20" width="86" height="7" rx="3" fill="#a0673a"/><rect y="-10" width="86" height="7" rx="3" fill="#a0673a"/><rect x="6" y="9" width="6" height="20" fill="#4a3a2e"/><rect x="74" y="9" width="6" height="20" fill="#4a3a2e"/></g><g fill="#fff"><circle cx="120" cy="330" r="4"/><circle cx="145" cy="352" r="4"/><circle cx="430" cy="345" r="4"/><circle cx="460" cy="325" r="4"/></g><g fill="#ffd34d"><circle cx="120" cy="330" r="1.6"/><circle cx="145" cy="352" r="1.6"/><circle cx="430" cy="345" r="1.6"/><circle cx="460" cy="325" r="1.6"/></g><g fill="none" stroke="#3a2a22" stroke-width="3" stroke-linecap="round"><path d="M392 120q8-8 16 0q8-8 16 0"/><path d="M350 140q6-6 12 0q6-6 12 0"/></g><g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".9"><path d="M210 220v-30h30"/><path d="M420 220v-30h-30"/><path d="M210 350v30h30"/><path d="M420 350v30h-30"/></g></svg>`
+};
+const SAMPLES = [
+  {id:'scene1', title:'장면 1: 해 질 녘 바닷가', alt:'해 질 녘 바닷가', brief:'해 질 녘 바닷가예요. 수평선 위로 해가 지고 있고, 모래사장과 날아가는 새 두 마리가 보여요.', sound:'waves', chord:[261.6,329.6,392,493.9], env:'', music:'', text:'해가 수평선 가까이 내려앉은 저녁 바닷가예요. 주황빛 하늘 아래 햇빛이 바다 위로 길게 비쳐 반짝이고 있어요. 잔잔한 파도가 모래사장에 하얗게 부서지고, 새 두 마리가 천천히 날아가요. 하루를 조용히 마무리하기 좋은 따뜻한 풍경이에요.'},
+  {id:'scene2', title:'장면 2: 햇살 좋은 공원', alt:'햇살 좋은 공원', brief:'햇살이 비치는 공원이에요. 흙길 양옆에 나무가 있고, 나무 벤치와 하늘을 나는 새 두 마리가 보여요.', sound:'birds', chord:[293.7,370,440,554.4], env:'', music:'', text:'햇살이 맑게 비치는 한낮의 공원이에요. 푸른 언덕 사이로 흙길이 부드럽게 이어지고, 둥근 나무들이 길 양옆에 그늘을 드리우고 있어요. 나무 벤치 앞 잔디에는 작은 들꽃이 피어 있고, 하늘에는 새 두 마리가 날고 있어요. 잠시 앉아 쉬어 가고 싶은 여유로운 오후예요.'}
+];
+const SCALE = ['전혀 아니다','아니다','보통이다','그렇다','매우 그렇다'];
+const LEN = ['너무 짧다','조금 짧다','적당하다','조금 길다','너무 길다'];
+const KEYS = ['mode','vision','reader','speed','guide_ver','intro_len','howto_understand','howto_len','detail_understand','detail_len','guide_alone','guide_etc',
+  ...SAMPLES.flatMap(s=>['s_'+s.id+'_clear','s_'+s.id+'_env','s_'+s.id+'_music']),
+  'desc_len','prefer','disturb','prefer_why','app_easy','trouble','trouble_etc','continue','comment'];
+
+const $ = s=>document.querySelector(s);
+const esc = v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const scale = (name,lead,opts=SCALE)=>opts.map((t,i)=>`<label class="choice"><input type="radio" name="${name}" value="${i+1}" id="${name}-${i+1}" aria-label="${esc(lead)} ${i+1}점, ${t}"><span aria-hidden="true"><b>${i+1}</b><br>${t}</span></label>`).join('');
+
+/* 문구 채우기 */
+$('#heroText').textContent = SAMPLES[0].text || '가을 단풍이 붉게 물든 잔디밭 위로 오후의 햇살이 비치고, 아이들이 비눗방울을 불며 뛰놀고 있어요.';
+const tbMode=()=>document.querySelector('input[name=guide_ver]:checked')?.value!=='TalkBack 끔';
+const gText=k=>GUIDES[k][tbMode()?'tb':'plain'];
+const renderGuides=()=>{document.querySelectorAll('[data-text]').forEach(q=>{q.textContent=gText(q.dataset.text)});$('#guideVer').textContent=tbMode()?'지금 아래에는 TalkBack을 켰을 때 앱이 읽어주는 문장이 나와요.':'지금 아래에는 TalkBack 없이 쓸 때 앱이 읽어주는 문장이 나와요.'};
+renderGuides();
+$('#meta').textContent = (CONFIG.version ? CONFIG.version+' · ' : '') + '참여 기간 '+CONFIG.deadlineText;
+$('#surveyLead').textContent = '안내 3개와 예시 장면 2개를 듣고 답하는 설문이에요. 꼭 답해야 하는 질문에는 "필수"라고 적어 두었어요. '+CONFIG.deadlineText+' 받아요.';
+$('#contact').textContent = CONFIG.contact ? '문의: '+CONFIG.contact : '궁금한 점은 한국시각장애인연합회 게시판의 모집 글에 댓글로 남겨 주세요.';
+const inst = $('#installText');
+inst.textContent = CONFIG.apkUrl ? 'APK 파일을 받아 설치한 뒤 써 보시고, 설문 첫 질문에서 "직접 써 봤어요"를 골라 주세요.' : '모집 글에 첨부된 APK 파일을 받아 설치한 뒤 써 보시고, 설문 첫 질문에서 "직접 써 봤어요"를 골라 주세요.';
+if (CONFIG.apkUrl){const a=document.createElement('a');a.href=CONFIG.apkUrl;a.textContent='Seenario APK 내려받기';a.className='btn';a.style.marginTop='10px';a.rel='noopener';inst.after(a)}
+$('#sampleNote').textContent = '재생 버튼을 누르면 소리가 나와요. 화면 읽기 기능과 소리가 겹치면 잠시 멈춘 뒤 들어 주세요.';
+
+$('#samples').innerHTML = SAMPLES.map((s,i)=>`
+  <article class="sample" aria-labelledby="sh-${s.id}">
+    <div class="head"><h4 id="sh-${s.id}">${esc(s.title)}</h4></div>
+    <div class="scene" role="group" aria-label="예시 장면: ${esc(s.alt)}">${ART[s.id]||''}
+      <div class="bubble">
+        <small>Seenario가 읽어주는 말</small>
+        <p data-say="${s.id}">${esc(s.text)}</p>
+        <div class="vers">${['basic','emo','env','music'].map(v=>`<button class="play" type="button" data-sample="${s.id}" data-ver="${v}" aria-pressed="false"></button>`).join('')}</div>
+      </div>
+    </div>
+    <fieldset><legend>묘사가 알아듣기 쉬웠나요?</legend><div class="scale" data-scale="s_${s.id}_clear" data-lead="장면 ${i+1} 묘사 이해"></div></fieldset>
+    <fieldset><legend>환경음(현장 소리)이 장면을 느끼는 데 도움이 됐나요?</legend><div class="scale" data-scale="s_${s.id}_env" data-lead="장면 ${i+1} 환경음 도움"></div></fieldset>
+    <fieldset><legend>배경음(음악)이 장면을 느끼는 데 도움이 됐나요?</legend><div class="scale" data-scale="s_${s.id}_music" data-lead="장면 ${i+1} 배경음 도움"></div></fieldset>
+  </article>`).join('');
+document.querySelectorAll('[data-scale]').forEach(d=>{d.innerHTML=scale(d.dataset.scale,d.dataset.lead,d.dataset.type==='len'?LEN:SCALE)});
+
+/* ===== 소리 재생 ===== */
+const VER = {basic:'기본 모드 듣기',emo:'감성 모드 듣기',env:'환경음 버전 듣기',music:'배경음 버전 듣기',voice:'안내 듣기',rate:'이 속도로 들어보기'};
+const SHORT = {basic:'기본 모드',emo:'감성 모드',env:'환경음 버전',music:'배경음 버전'};
+const sayReset=()=>document.querySelectorAll('[data-say]').forEach(p=>{const s=SAMPLES.find(x=>x.id===p.dataset.say);if(s)p.textContent=s.text});
+let ctx=null, nodes=[], timers=[], current=null, audioEl=null;
+const label=(b,on)=>{const s=GUIDES[b.dataset.sample]||SAMPLES.find(x=>x.id===b.dataset.sample);b.setAttribute('aria-pressed',on);b.setAttribute('aria-label',(on?'멈추기, ':'')+s.title+' '+VER[b.dataset.ver]);b.innerHTML=(on?'<svg class="ico" viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="2" width="10" height="10" fill="currentColor"/></svg>멈추기':'<svg class="ico" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1l10 6-10 6z" fill="currentColor"/></svg>'+((b.closest('.bubble')&&SHORT[b.dataset.ver])||VER[b.dataset.ver]))};
+document.querySelectorAll('.play').forEach(b=>label(b,false));
+
+function noise(){const b=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;const n=ctx.createBufferSource();n.buffer=b;n.loop=true;return n}
+function bus(){const o=ctx.createGain();o.gain.value=0;o.connect(ctx.destination);o.gain.linearRampToValueAtTime(1,ctx.currentTime+1.5);nodes.push(o);return o}
+function envSound(kind){
+  const out=bus(),n=noise(),f=ctx.createBiquadFilter(),g=ctx.createGain();n.connect(f);f.connect(g);g.connect(out);
+  if(kind==='rain'){f.type='highpass';f.frequency.value=1200;g.gain.value=.12}
+  if(kind==='waves'){f.type='lowpass';f.frequency.value=700;g.gain.value=.12;const l=ctx.createOscillator(),lg=ctx.createGain();l.frequency.value=.13;lg.gain.value=.1;l.connect(lg);lg.connect(g.gain);l.start();nodes.push(l)}
+  if(kind==='birds'){f.type='bandpass';f.frequency.value=500;g.gain.value=.05;
+    const chirp=()=>{const t=ctx.currentTime,o=ctx.createOscillator(),cg=ctx.createGain(),b=2600+Math.random()*1400;o.type='sine';
+      for(let k=0;k<3;k++){o.frequency.setValueAtTime(b,t+k*.12);o.frequency.exponentialRampToValueAtTime(b*1.5,t+k*.12+.08)}
+      cg.gain.setValueAtTime(0,t);for(let k=0;k<3;k++){cg.gain.linearRampToValueAtTime(.035,t+k*.12+.02);cg.gain.linearRampToValueAtTime(0,t+k*.12+.09)}
+      o.connect(cg);cg.connect(out);o.start(t);o.stop(t+.4)};
+    const loop=()=>{chirp();timers.push(setTimeout(loop,900+Math.random()*1800))};loop()}
+  n.start();nodes.push(n);
+}
+function music(chord){
+  const out=bus(),lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=1400;lp.connect(out);
+  chord.forEach(f=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type='triangle';o.frequency.value=f/2;g.gain.value=.025;o.connect(g);g.connect(lp);o.start();nodes.push(o)});
+  let i=0;const note=()=>{const t=ctx.currentTime,o=ctx.createOscillator(),g=ctx.createGain();o.type='sine';o.frequency.value=chord[[0,2,1,3,2,1][i++%6]]*2;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.05,t+.05);g.gain.exponentialRampToValueAtTime(.001,t+1.6);o.connect(g);g.connect(lp);o.start(t);o.stop(t+1.7)};
+  note();timers.push(setInterval(note,700));
+}
+function stop(){
+  try{speechSynthesis.cancel()}catch(e){}
+  if(audioEl){audioEl.pause();audioEl=null}
+  timers.forEach(t=>{clearInterval(t);clearTimeout(t)});timers=[];
+  nodes.forEach(n=>{try{n.stop?n.stop():n.disconnect()}catch(e){}});nodes=[];
+  document.querySelectorAll('.play[aria-pressed=true]').forEach(b=>label(b,false));current=null;sayReset();
+}
+function speak(text,key){
+  const end=()=>{if(current===key)timers.push(setTimeout(()=>{if(current===key)stop()},2500))};
+  try{const u=new SpeechSynthesisUtterance(text);u.lang='ko-KR';u.rate=rate();const v=speechSynthesis.getVoices().find(v=>v.lang&&v.lang.startsWith('ko'));if(v)u.voice=v;u.onend=end;u.onerror=end;speechSynthesis.speak(u)}catch(e){timers.push(setTimeout(stop,15000))}
+}
+function play(id,ver){
+  stop();const key=id+'/'+ver;current=key;
+  document.querySelectorAll(`.play[data-sample="${id}"][data-ver="${ver}"]`).forEach(b=>label(b,true));
+  const g=GUIDES[id],s=g||SAMPLES.find(x=>x.id===id);
+  const file=g?g.audio:s[ver];
+  const text=g?gText(id):(ver==='basic'?s.brief:s.text);
+  if(!g)document.querySelectorAll(`[data-say="${id}"]`).forEach(p=>{p.textContent=text});
+  if(file){audioEl=new Audio(file);audioEl.playbackRate=rate();audioEl.onended=stop;audioEl.play().catch(stop);return}
+  if(!g&&(ver==='env'||ver==='music')){try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();ctx.resume();ver==='env'?envSound(s.sound):music(s.chord)}catch(e){}}
+  if(text)speak(text,key);else timers.push(setTimeout(()=>{if(current===key)stop()},15000));
+}
+document.addEventListener('click',e=>{const b=e.target.closest('.play');if(!b)return;b.getAttribute('aria-pressed')==='true'?stop():play(b.dataset.sample,b.dataset.ver)});
+
+/* ===== 설문 ===== */
+const form=$('#form'),st=$('#status');
+form.addEventListener('change',e=>{
+  if(e.target.name==='reader'){const tb=e.target.value!=='사용 안 함';$(tb?'#g-tb':'#g-plain').checked=true;renderGuides()}
+  if(e.target.name==='guide_ver')renderGuides();
+  if(e.target.name==='mode')$('#appPart').classList.toggle('hidden',e.target.value!=='앱 직접 사용');
+});
+const closed=Date.now()>Date.parse(CONFIG.deadline);
+if(closed){form.classList.add('hidden');const d=$('#done');d.classList.remove('hidden');d.querySelector('h3').textContent='설문이 마감됐어요. 관심 가져 주셔서 감사합니다.';d.querySelector('p').textContent=''}
+try{if(!closed&&localStorage.getItem('seenario-done')){form.classList.add('hidden');$('#done').classList.remove('hidden')}}catch(e){}
+
+form.addEventListener('submit',async e=>{
+  e.preventDefault();st.className='status';
+  const fd=new FormData(form),ans={};
+  KEYS.forEach(k=>{ans[k]=fd.getAll(k).join(', ')});
+  const miss=[['mode','#f-mode','참여 방식'],['prefer','#f-prefer','쓰고 싶은 방식'],['continue','#f-continue','사용 의향']].find(([k])=>!ans[k]);
+  if(miss){st.classList.add('bad');st.textContent=miss[2]+' 질문에 답해 주세요.';$(miss[1]).querySelector('input').focus();return}
+  const btn=$('#submit');btn.disabled=true;st.textContent='제출하는 중이에요. 잠시만 기다려 주세요.';
+  if(!CONFIG.endpoint){st.textContent='미리보기 모드라 저장되지 않았어요. 실제 배포 때는 설정의 endpoint를 채워 주세요.';btn.disabled=false;return}
+  try{
+    await fetch(CONFIG.endpoint,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({keys:KEYS,answers:ans})});
+    try{localStorage.setItem('seenario-done','1')}catch(e){}
+    stop();form.classList.add('hidden');const d=$('#done');d.classList.remove('hidden');d.focus();
+  }catch(err){st.classList.add('bad');st.textContent='제출하지 못했어요. 인터넷 연결을 확인하고 제출 버튼을 다시 눌러 주세요.';btn.disabled=false}
+});
+}
+</script>
+</body>
+</html>
