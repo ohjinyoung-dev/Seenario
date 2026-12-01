@@ -80,6 +80,12 @@ h4{font-size:20px;font-weight:700;line-height:1.25;margin:0}
 .sample{border:2px solid var(--line);border-radius:22px;padding:20px;margin:0 0 22px;background:var(--bg)}
 .sample .head{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:10px}
 .sample blockquote{margin:0 0 14px;padding:14px 16px;border-radius:14px;background:var(--sand);font-size:16px}
+/* 안내 카드: 화면 읽기 순서는 제목 → 안내 글 → 듣기 버튼 → 질문, 보이는 자리는 제목 오른쪽에 버튼 */
+.sample.guide{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:center}
+.sample.guide>*{grid-column:1/-1}
+.sample.guide>h4{grid-column:1;grid-row:1;margin-bottom:10px}
+.sample.guide>.g-play{grid-column:2;grid-row:1;margin-bottom:10px}
+.sample.guide>blockquote{grid-row:2}
 .sample fieldset{margin-bottom:12px}
 textarea,input[type=tel]{width:100%;font:16px/1.5 inherit;font-family:inherit;padding:12px 14px;border:2px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
 textarea{min-height:130px;resize:vertical}
@@ -235,23 +241,23 @@ footer{border-top:1px solid var(--line);color:var(--soft);font-size:15px}
         <label class="choice"><input type="radio" name="guide_ver" value="TalkBack 끔" id="g-plain">TalkBack 없이 쓸 때의 안내 (기본)</label>
       </fieldset>
       <p class="note" id="guideVer" role="status"></p>
-      <article class="sample" aria-labelledby="sh-intro">
-        <div class="head"><h4 id="sh-intro">앱을 처음 켜면 나오는 시작 안내</h4>
-          <div class="vers"><button class="play" type="button" data-sample="intro" data-ver="voice" aria-pressed="false"></button></div></div>
+      <article class="sample guide" aria-labelledby="sh-intro">
+        <h4 id="sh-intro">앱을 처음 켜면 나오는 시작 안내</h4>
         <blockquote data-text="intro"></blockquote>
+        <div class="vers g-play"><button class="play" type="button" data-sample="intro" data-ver="voice" aria-pressed="false"></button></div>
         <fieldset><legend>시작 안내의 길이는 어땠나요?</legend><div class="scale" data-scale="intro_len" data-lead="시작 안내 길이" data-type="len"></div></fieldset>
       </article>
-      <article class="sample" aria-labelledby="sh-howto">
-        <div class="head"><h4 id="sh-howto">"사용법"이라고 말하면 나오는 사용법</h4>
-          <div class="vers"><button class="play" type="button" data-sample="howto" data-ver="voice" aria-pressed="false"></button></div></div>
+      <article class="sample guide" aria-labelledby="sh-howto">
+        <h4 id="sh-howto">"사용법"이라고 말하면 나오는 사용법</h4>
         <blockquote data-text="howto"></blockquote>
+        <div class="vers g-play"><button class="play" type="button" data-sample="howto" data-ver="voice" aria-pressed="false"></button></div>
         <fieldset><legend>사용법을 듣고 조작 방법이 이해됐나요?</legend><div class="scale" data-scale="howto_understand" data-lead="사용법 설명 이해"></div></fieldset>
         <fieldset><legend>사용법의 길이는 어땠나요?</legend><div class="scale" data-scale="howto_len" data-lead="사용법 길이" data-type="len"></div></fieldset>
       </article>
-      <article class="sample" aria-labelledby="sh-detail">
-        <div class="head"><h4 id="sh-detail">"자세한 사용법"이라고 말하면 나오는 설명</h4>
-          <div class="vers"><button class="play" type="button" data-sample="detail" data-ver="voice" aria-pressed="false"></button></div></div>
+      <article class="sample guide" aria-labelledby="sh-detail">
+        <h4 id="sh-detail">"자세한 사용법"이라고 말하면 나오는 설명</h4>
         <blockquote data-text="detail"></blockquote>
+        <div class="vers g-play"><button class="play" type="button" data-sample="detail" data-ver="voice" aria-pressed="false"></button></div>
         <fieldset><legend>자세한 사용법을 듣고 모드와 말로 하는 명령이 이해됐나요?</legend><div class="scale" data-scale="detail_understand" data-lead="자세한 사용법 이해"></div></fieldset>
         <fieldset><legend>자세한 사용법의 길이는 어땠나요?</legend><div class="scale" data-scale="detail_len" data-lead="자세한 사용법 길이" data-type="len"></div></fieldset>
       </article>
