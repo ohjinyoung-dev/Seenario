@@ -41,6 +41,8 @@ nav.top a{color:var(--ink);font-weight:700;text-decoration:none;padding:10px 2px
 .btn:hover{filter:brightness(1.08)}
 .btn[disabled]{opacity:.55;cursor:wait}
 .meta{margin-top:16px;color:var(--soft);font-size:15px}
+.notice{margin-top:20px;max-width:34em;background:var(--sand);border-left:6px solid var(--coral);border-radius:14px;padding:14px 18px;font-size:16px}
+.notice p{margin:0 0 6px}.notice p:last-child{margin:0}
 .scene{position:relative;border-radius:28px;overflow:hidden;aspect-ratio:5/4;background:#ffb07a}
 .scene>svg{position:absolute;inset:0;width:100%;height:100%}
 .bubble{position:absolute;left:5%;top:6%;right:24%;background:#fff;color:#16110e;border-radius:20px;padding:16px 18px;box-shadow:0 6px 0 rgba(0,0,0,.12)}
@@ -115,7 +117,12 @@ footer{border-top:1px solid var(--line);color:var(--soft);font-size:15px}
     <div>
       <h1 id="h-hero">길 안내 말고, 오늘의 풍경을 들려드릴게요.</h1>
       <p class="lead" style="margin-top:18px">Seenario는 화면을 누르고 "묘사해줘"라고 말하면 카메라에 비친 공간의 분위기를 라디오처럼 들려주는 안드로이드 앱이에요. 묘사에 어울리는 소리를 함께 트는 환경음 모드와 음악을 함께 트는 배경음 모드도 있어요.</p>
-      <p class="lead">앱이 실제로 들려주는 안내와 묘사를 듣고, 쓰기 쉬운지와 두 소리 모드가 도움이 되는지 알려 주세요. 약 7분 걸려요.</p>
+      <p class="lead">앱이 들려주는 안내와 예시 묘사를 듣고, 쓰기 쉬운지와 두 소리 모드가 도움이 되는지 알려 주세요. 약 7분 걸려요.</p>
+      <div class="notice" role="note" aria-labelledby="h-notice">
+        <p id="h-notice"><b>먼저 알려 드려요</b></p>
+        <p>Seenario는 경진대회 출품을 위해 만든 앱이라 유료 음원을 쓸 수 없어요. 그래서 실제 앱(APK)에 들어 있는 환경음과 배경음은 종류가 많지 않아요.</p>
+        <p>이 페이지에서는 이런 기능이 있으면 좋을지 판단하시기 쉽도록 묘사와 소리를 예시로 만들어 두었어요. 앱을 직접 설치해 써 보시면 이 페이지보다 소리가 단조롭게 느껴질 수 있어요.</p>
+      </div>
       <div class="btns">
         <a class="btn" href="#survey">들어보고 설문하기</a>
         <a class="btn ghost" href="#install">Android 앱 직접 써보기</a>
