@@ -117,7 +117,7 @@ footer{border-top:1px solid var(--line);color:var(--soft);font-size:15px}
     <div>
       <h1 id="h-hero">길 안내 말고, 오늘의 풍경을 들려드릴게요.</h1>
       <p class="lead" style="margin-top:18px">Seenario는 화면을 누르고 "묘사해줘"라고 말하면 카메라에 비친 공간의 분위기를 라디오처럼 들려주는 안드로이드 앱이에요. 묘사에 어울리는 소리를 함께 트는 환경음 모드와 음악을 함께 트는 배경음 모드도 있어요.</p>
-      <p class="lead">앱이 들려주는 안내와 예시 묘사를 듣고, 쓰기 쉬운지와 두 소리 모드가 도움이 되는지 알려 주세요. 약 10분 걸려요.</p>
+      <p class="lead">앱이 들려주는 안내와 예시 묘사를 듣고, 쓰기 쉬운지와 두 소리 모드가 도움이 되는지 알려 주세요. 약 10분 걸리고, 화면 읽기 기능을 쓰시면 15분 정도 걸릴 수 있어요.</p>
       <div class="notice" role="note" aria-labelledby="h-notice">
         <p id="h-notice"><b>먼저 알려 드려요</b></p>
         <p>Seenario는 안드로이드 전용 앱이고, 아이폰(iOS) 버전은 만들 계획이 없어요. 아이폰을 쓰셔도 이 페이지에서 들어보고 설문에 답하실 수 있어요.</p>
@@ -263,6 +263,7 @@ footer{border-top:1px solid var(--line);color:var(--soft);font-size:15px}
       <p class="note">Seenario는 경진대회 출품을 위해 만든 앱이라 유료 음원을 쓸 수 없어요. 그래서 지금 앱에 들어 있는 환경음과 배경음은 종류가 많지 않아요. 이 기능이 있으면 좋을지 판단하시기 쉽도록, 앱이 감성 모드에서 들려줄 묘사와 소리를 예시로 만들어 두었어요. 실제 앱의 소리와는 다를 수 있어요. 장면마다 짧게 말하는 기본 모드, 자세히 말하는 감성 모드, 그리고 감성 모드 묘사에 소리를 더한 환경음 버전과 배경음 버전을 들어보세요.</p>
       <div id="samples"></div>
 
+      <fieldset><legend>두 장면의 묘사가 알아듣기 쉬웠나요?</legend><div class="scale" data-scale="desc_clear" data-lead="묘사 이해"></div></fieldset>
       <fieldset><legend>감성 모드 묘사의 길이는 어땠나요?</legend><div class="scale" data-scale="desc_len" data-lead="감성 모드 묘사 길이" data-type="len"></div></fieldset>
       <fieldset id="f-prefer">
         <legend>두 장면을 들어보니 어떤 방식으로 쓰고 싶으세요? <span class="req">필수</span></legend>
@@ -389,14 +390,15 @@ const SAMPLES = [
   {id:'scene2', title:'장면 2: 햇살 좋은 공원', alt:'햇살 좋은 공원', brief:'햇살이 비치는 공원이에요. 흙길 양옆에 나무가 있고, 나무 벤치와 하늘을 나는 새 두 마리가 보여요.', sound:'birds', chord:[293.7,370,440,554.4], env:'', music:'', text:'햇살이 맑게 비치는 한낮의 공원이에요. 푸른 언덕 사이로 흙길이 부드럽게 이어지고, 둥근 나무들이 길 양옆에 그늘을 드리우고 있어요. 나무 벤치 앞 잔디에는 작은 들꽃이 피어 있고, 하늘에는 새 두 마리가 날고 있어요. 잠시 앉아 쉬어 가고 싶은 여유로운 오후예요.'}
 ];
 const SCALE = ['전혀 아니다','아니다','보통이다','그렇다','매우 그렇다'];
-const LEN = ['너무 짧다','조금 짧다','적당하다','조금 길다','너무 길다'];
+const LEN = ['짧다','적당하다','길다'];
 const KEYS = ['mode','vision','reader','speed','guide_ver','intro_len','howto_understand','howto_len','detail_understand','detail_len','guide_alone','guide_etc',
-  ...SAMPLES.flatMap(s=>['s_'+s.id+'_clear','s_'+s.id+'_env','s_'+s.id+'_music']),
-  'desc_len','prefer','disturb','prefer_why','app_easy','trouble','trouble_etc','save_want','login','login_etc','continue','comment'];
+  ...SAMPLES.flatMap(s=>['s_'+s.id+'_env','s_'+s.id+'_music']),
+  'desc_clear','desc_len','prefer','disturb','prefer_why','app_easy','trouble','trouble_etc','save_want','login','login_etc','continue','comment'];
 
 const $ = s=>document.querySelector(s);
 const esc = v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const scale = (name,lead,opts=SCALE)=>opts.map((t,i)=>`<label class="choice"><input type="radio" name="${name}" value="${i+1}" id="${name}-${i+1}" aria-label="${esc(lead)} ${i+1}점, ${t}"><span aria-hidden="true"><b>${i+1}</b><br>${t}</span></label>`).join('');
+/* 점수(1~5)는 "3점, 보통이다"처럼, 길이(짧다·적당하다·길다)는 점수 없이 글자 그대로 읽고 저장한다 */
+const scale = (name,lead,opts=SCALE)=>{const len=opts===LEN;return opts.map((t,i)=>`<label class="choice"><input type="radio" name="${name}" value="${len?t:i+1}" id="${name}-${i+1}" aria-label="${esc(lead)} ${len?t:(i+1)+'점, '+t}"><span aria-hidden="true">${len?'':`<b>${i+1}</b><br>`}${t}</span></label>`).join('')};
 
 /* 문구 채우기 */
 $('#heroText').textContent = SAMPLES[0].text || '가을 단풍이 붉게 물든 잔디밭 위로 오후의 햇살이 비치고, 아이들이 비눗방울을 불며 뛰놀고 있어요.';
@@ -422,11 +424,10 @@ $('#samples').innerHTML = SAMPLES.map((s,i)=>`
         <div class="vers">${['basic','emo','env','music'].map(v=>`<button class="play" type="button" data-sample="${s.id}" data-ver="${v}" aria-pressed="false"></button>`).join('')}</div>
       </div>
     </div>
-    <fieldset><legend>묘사가 알아듣기 쉬웠나요?</legend><div class="scale" data-scale="s_${s.id}_clear" data-lead="장면 ${i+1} 묘사 이해"></div></fieldset>
     <fieldset><legend>환경음(현장 소리)이 장면을 느끼는 데 도움이 됐나요?</legend><div class="scale" data-scale="s_${s.id}_env" data-lead="장면 ${i+1} 환경음 도움"></div></fieldset>
     <fieldset><legend>배경음(음악)이 장면을 느끼는 데 도움이 됐나요?</legend><div class="scale" data-scale="s_${s.id}_music" data-lead="장면 ${i+1} 배경음 도움"></div></fieldset>
   </article>`).join('');
-document.querySelectorAll('[data-scale]').forEach(d=>{d.innerHTML=scale(d.dataset.scale,d.dataset.lead,d.dataset.type==='len'?LEN:SCALE)});
+document.querySelectorAll('[data-scale]').forEach(d=>{const o=d.dataset.type==='len'?LEN:SCALE;d.innerHTML=scale(d.dataset.scale,d.dataset.lead,o);d.style.gridTemplateColumns=`repeat(${o.length},minmax(0,1fr))`});
 /* TalkBack(안드로이드 크롬)은 label 안의 글자를 선택지 이름으로 읽지 못할 때가 있어서, 이름을 직접 붙이고 겹쳐 읽히는 글자는 숨긴다 */
 document.querySelectorAll('label.choice').forEach(l=>{
   const i=l.querySelector('input');if(!i||i.hasAttribute('aria-label'))return;
