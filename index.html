@@ -299,6 +299,25 @@ footer{border-top:1px solid var(--line);color:var(--soft);font-size:15px}
         </fieldset>
       </div>
 
+      <h3 class="part">셋째, 좋았던 묘사를 저장해 둔다면</h3>
+      <p class="note">마음에 든 묘사를 저장해 두고 나중에 다시 듣는 기능을 준비하고 있어요. 휴대폰을 바꿔도 저장한 묘사를 이어서 들으시려면 로그인이 필요할 수 있어요.</p>
+      <fieldset><legend>마음에 들었던 묘사를 저장해 두고 나중에 다시 듣는 기능이 있다면 쓰시겠어요?</legend><div class="scale" data-scale="save_want" data-lead="묘사 저장 기능 사용 의향"></div></fieldset>
+      <fieldset>
+        <legend>앱에 로그인해야 한다면 어떤 방식이 편하세요? 편한 것을 모두 골라 주세요 <span class="opt">선택</span></legend>
+        <label class="choice"><input type="checkbox" name="login" value="구글 계정" id="lg1">휴대폰에 이미 로그인된 구글 계정으로 한 번에</label>
+        <label class="choice"><input type="checkbox" name="login" value="카카오" id="lg2">카카오 로그인</label>
+        <label class="choice"><input type="checkbox" name="login" value="네이버" id="lg3">네이버 로그인</label>
+        <label class="choice"><input type="checkbox" name="login" value="문자 인증번호" id="lg4">휴대폰 문자 인증번호</label>
+        <label class="choice"><input type="checkbox" name="login" value="이메일과 비밀번호" id="lg5">이메일과 비밀번호</label>
+        <label class="choice"><input type="checkbox" name="login" value="로그인 없이 이 휴대폰에만" id="lg6">로그인 없이 이 휴대폰에만 저장</label>
+        <label class="choice"><input type="checkbox" name="login" value="기타" id="lg7">기타</label>
+      </fieldset>
+      <fieldset>
+        <legend>다른 앱에서 로그인하실 때 불편했던 점이 있다면 알려 주세요 <span class="opt">선택</span></legend>
+        <label class="field" for="login_etc">로그인할 때 불편했던 점</label>
+        <textarea id="login_etc" name="login_etc"></textarea>
+      </fieldset>
+
       <h3 class="part">마지막으로</h3>
       <fieldset id="f-continue">
         <legend>Seenario가 정식으로 나오면 써 보실 생각이 있나요? <span class="req">필수</span></legend>
@@ -373,7 +392,7 @@ const SCALE = ['전혀 아니다','아니다','보통이다','그렇다','매우
 const LEN = ['너무 짧다','조금 짧다','적당하다','조금 길다','너무 길다'];
 const KEYS = ['mode','vision','reader','speed','guide_ver','intro_len','howto_understand','howto_len','detail_understand','detail_len','guide_alone','guide_etc',
   ...SAMPLES.flatMap(s=>['s_'+s.id+'_clear','s_'+s.id+'_env','s_'+s.id+'_music']),
-  'desc_len','prefer','disturb','prefer_why','app_easy','trouble','trouble_etc','continue','comment'];
+  'desc_len','prefer','disturb','prefer_why','app_easy','trouble','trouble_etc','save_want','login','login_etc','continue','comment'];
 
 const $ = s=>document.querySelector(s);
 const esc = v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
