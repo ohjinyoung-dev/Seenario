@@ -391,15 +391,15 @@ const SAMPLES = [
   {id:'scene1', title:'장면 1: 해 질 녘 바닷가', alt:'해 질 녘 바닷가', brief:'해 질 녘 바닷가예요. 수평선 위로 해가 지고 있고, 모래사장과 날아가는 새 두 마리가 보여요.', sound:'waves', chord:[261.6,329.6,392,493.9], env:'', music:'', text:'해가 수평선 가까이 내려앉은 저녁 바닷가예요. 주황빛 하늘 아래 햇빛이 바다 위로 길게 비쳐 반짝이고 있어요. 잔잔한 파도가 모래사장에 하얗게 부서지고, 새 두 마리가 천천히 날아가요. 하루를 조용히 마무리하기 좋은 따뜻한 풍경이에요.'},
   {id:'scene2', title:'장면 2: 햇살 좋은 공원', alt:'햇살 좋은 공원', brief:'햇살이 비치는 공원이에요. 흙길 양옆에 나무가 있고, 나무 벤치와 하늘을 나는 새 두 마리가 보여요.', sound:'birds', chord:[293.7,370,440,554.4], env:'', music:'', text:'햇살이 맑게 비치는 한낮의 공원이에요. 푸른 언덕 사이로 흙길이 부드럽게 이어지고, 둥근 나무들이 길 양옆에 그늘을 드리우고 있어요. 나무 벤치 앞 잔디에는 작은 들꽃이 피어 있고, 하늘에는 새 두 마리가 날고 있어요. 잠시 앉아 쉬어 가고 싶은 여유로운 오후예요.'}
 ];
-const SCALE = ['전혀 아니다','아니다','보통이다','그렇다','매우 그렇다'];
+const SCALE = ['아니다','보통이다','그렇다'];
 const LEN = ['짧다','적당하다','길다'];
 const KEYS = ['mode','vision','reader','speed','guide_ver','intro_len','howto_understand','howto_len','detail_understand','detail_len','guide_alone','guide_etc',
   'desc_clear','desc_len','env_help','music_help','prefer','disturb','prefer_why','app_easy','trouble','trouble_etc','save_want','login','login_etc','continue','comment'];
 
 const $ = s=>document.querySelector(s);
 const esc = v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-/* 점수(1~5)는 "3점, 보통이다"처럼, 길이(짧다·적당하다·길다)는 점수 없이 글자 그대로 읽고 저장한다 */
-const scale = (name,lead,opts=SCALE)=>{const len=opts===LEN;return opts.map((t,i)=>`<label class="choice"><input type="radio" name="${name}" value="${len?t:i+1}" id="${name}-${i+1}" aria-label="${esc(lead)} ${len?t:(i+1)+'점, '+t}"><span aria-hidden="true">${len?'':`<b>${i+1}</b><br>`}${t}</span></label>`).join('')};
+/* 3단계 선택지(아니다·보통이다·그렇다 / 짧다·적당하다·길다)는 점수 없이 글자 그대로 읽고 저장한다 */
+const scale = (name,lead,opts=SCALE)=>opts.map((t,i)=>`<label class="choice"><input type="radio" name="${name}" value="${t}" id="${name}-${i+1}" aria-label="${esc(lead)} ${t}"><span aria-hidden="true">${t}</span></label>`).join('');
 
 /* 문구 채우기 */
 $('#heroText').textContent = SAMPLES[0].text || '가을 단풍이 붉게 물든 잔디밭 위로 오후의 햇살이 비치고, 아이들이 비눗방울을 불며 뛰놀고 있어요.';
