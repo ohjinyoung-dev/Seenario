@@ -427,6 +427,12 @@ $('#samples').innerHTML = SAMPLES.map((s,i)=>`
     <fieldset><legend>배경음(음악)이 장면을 느끼는 데 도움이 됐나요?</legend><div class="scale" data-scale="s_${s.id}_music" data-lead="장면 ${i+1} 배경음 도움"></div></fieldset>
   </article>`).join('');
 document.querySelectorAll('[data-scale]').forEach(d=>{d.innerHTML=scale(d.dataset.scale,d.dataset.lead,d.dataset.type==='len'?LEN:SCALE)});
+/* TalkBack(안드로이드 크롬)은 label 안의 글자를 선택지 이름으로 읽지 못할 때가 있어서, 이름을 직접 붙이고 겹쳐 읽히는 글자는 숨긴다 */
+document.querySelectorAll('label.choice').forEach(l=>{
+  const i=l.querySelector('input');if(!i||i.hasAttribute('aria-label'))return;
+  i.setAttribute('aria-label',l.textContent.replace(/\s+/g,' ').trim());
+  [...l.childNodes].forEach(n=>{if(n===i||(n.nodeType===3&&!n.textContent.trim()))return;const s=document.createElement('span');s.setAttribute('aria-hidden','true');l.insertBefore(s,n);s.appendChild(n)});
+});
 
 /* ===== 소리 재생 ===== */
 const VER = {basic:'기본 모드 듣기',emo:'감성 모드 듣기',env:'환경음 버전 듣기',music:'배경음 버전 듣기',voice:'안내 듣기',rate:'이 속도로 들어보기'};
