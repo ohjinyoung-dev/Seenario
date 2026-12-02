@@ -128,6 +128,7 @@ footer{border-top:1px solid var(--line);color:var(--soft);font-size:15px}
       <h1 id="h-hero">길 안내 말고, 오늘의 풍경을 들려드릴게요.</h1>
       <p class="lead" style="margin-top:18px">Seenario는 화면을 누르고 "묘사해줘"라고 말하면 카메라에 비친 공간의 분위기를 라디오처럼 들려주는 안드로이드 앱이에요. 묘사에 어울리는 소리를 함께 트는 환경음 모드와 음악을 함께 트는 배경음 모드도 있어요.</p>
       <p class="lead">앱이 들려주는 안내와 예시 묘사를 듣고, 쓰기 쉬운지와 두 소리 모드가 도움이 되는지 알려 주세요. 약 10분 걸리고, 화면 읽기 기능을 쓰시면 15분 정도 걸릴 수 있어요.</p>
+      <p class="lead"><b>설문에 참여해 주신 분 중 추첨으로 3분께 커피 기프티콘을 보내 드려요.</b> 응모는 선택이고, 설문 끝에서 하실 수 있어요.</p>
       <div class="notice" role="note" aria-labelledby="h-notice">
         <p id="h-notice"><b>먼저 알려 드려요</b></p>
         <p>Seenario는 안드로이드 전용 앱이고, 아이폰(iOS) 버전은 만들 계획이 없어요. 아이폰을 쓰셔도 이 페이지에서 들어보고 설문에 답하실 수 있어요.</p>
@@ -193,7 +194,7 @@ footer{border-top:1px solid var(--line);color:var(--soft);font-size:15px}
     <ol class="steps">
       <li><h3>들어보고 답하기</h3><p>아래 설문에서 사용 안내와 예시 장면 2개를 듣고 바로 답해 주세요. 설치할 것은 없어요.</p></li>
       <li id="install" tabindex="-1"><h3>앱 직접 써보기</h3><p id="installText"></p></li>
-      <li><h3>의견은 바로 반영돼요</h3><p>이름이나 연락처는 묻지 않아요. 남겨 주신 답은 12월 본선 전까지 안내 문구와 묘사 길이, 두 모드를 고치는 데 바로 써요.</p></li>
+      <li><h3>의견은 바로 반영돼요</h3><p>이름은 묻지 않아요. 휴대폰 번호는 기프티콘 추첨에 응모하실 때만 받고, 발송이 끝나면 바로 지워요. 남겨 주신 답은 12월 본선 전까지 안내 문구와 묘사 길이, 두 모드를 고치는 데 바로 써요.</p></li>
     </ol>
   </div>
 </section>
@@ -351,6 +352,24 @@ footer{border-top:1px solid var(--line);color:var(--soft);font-size:15px}
         <textarea id="comment" name="comment"></textarea>
       </fieldset>
 
+      <h3 class="part">커피 기프티콘 추첨 응모 <span class="opt">선택</span></h3>
+      <p class="note">설문에 참여해 주신 분 중 3분을 추첨해 커피 기프티콘을 보내 드려요. 응모하지 않으셔도 설문은 그대로 제출돼요. 한 분당 한 번만 응모해 주세요.</p>
+      <div class="caution" id="drawInfo">
+        <p id="h-draw"><b>개인정보 수집과 이용 안내</b></p>
+        <ol aria-labelledby="h-draw">
+          <li>1. 받는 항목: 휴대폰 번호</li>
+          <li>2. 쓰는 곳: 추첨과 기프티콘 문자 발송에만 써요.</li>
+          <li>3. 보관 기간: 12월 11일에 추첨해 당첨되신 분께 보내 드리고, 발송이 끝나면 모든 번호를 바로 지워요.</li>
+          <li>4. 동의하지 않으셔도 돼요. 그때는 추첨에만 참여하지 않으시고 설문 참여에는 아무 영향이 없어요.</li>
+        </ol>
+      </div>
+      <fieldset id="f-draw">
+        <legend>추첨에 응모하시려면 동의에 체크하고 휴대폰 번호를 적어 주세요</legend>
+        <label class="choice"><input type="checkbox" name="draw_agree" value="동의" id="draw_agree">위 개인정보 수집과 이용에 동의해요</label>
+        <label class="field" for="phone">휴대폰 번호 (숫자만 적어도 돼요)</label>
+        <input type="tel" id="phone" name="phone" inputmode="numeric" autocomplete="tel" placeholder="010-0000-0000">
+      </fieldset>
+
 
       <button class="btn" type="submit" id="submit">설문 제출하기</button>
       <p class="status" id="status" role="status" aria-live="polite"></p>
@@ -377,8 +396,8 @@ const CONFIG = {
   endpoint: 'https://script.google.com/macros/s/AKfycbzwX8uDtW1dgU34yqIKuSMUltablRjEkLzFSNu3oXgKDfxhto-H-dqhtPWydRquv51tTQ/exec',  // Google Apps Script 웹 앱 URL (비워두면 미리보기 모드)
   apkUrl: 'seenario.apk', // APK 다운로드 링크 (이 페이지와 같은 폴더의 파일)
   version: 'Android 앱 버전 1.0 · 21 MB',
-  deadline: '2026-12-06T23:59:59+09:00',
-  deadlineText: '12월 6일(일) 밤 12시까지',
+  deadline: '2026-12-10T23:59:59+09:00',
+  deadlineText: '12월 10일(목) 밤 12시까지',
   contact: ''            // 문의 이메일, 비우면 게시판 댓글 안내
 };
 /* 앱 코드(voice/UsageGuide.kt, PR #34 기준)의 문구 그대로. tb = TalkBack 켬, plain = TalkBack 끔. 음성 인식 되는 기기, 처음 쓰는 사용자 기준 */
@@ -413,7 +432,7 @@ const SAMPLES = [
 const SCALE = ['아니다','보통이다','그렇다'];
 const LEN = ['짧다','적당하다','길다'];
 const KEYS = ['mode','vision','reader','speed','guide_ver','intro_len','howto_understand','howto_len','detail_understand','detail_len','guide_alone','guide_etc',
-  'desc_clear','desc_len','env_help','music_help','prefer','disturb','prefer_why','app_easy','trouble','trouble_etc','save_want','login','login_etc','continue','comment'];
+  'desc_clear','desc_len','env_help','music_help','prefer','disturb','prefer_why','app_easy','trouble','trouble_etc','save_want','login','login_etc','continue','comment','draw_agree','phone'];
 
 const $ = s=>document.querySelector(s);
 const esc = v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -546,6 +565,13 @@ form.addEventListener('submit',async e=>{
   KEYS.forEach(k=>{ans[k]=fd.getAll(k).join(', ')});
   const miss=[['mode','#f-mode','참여 방식'],['prefer','#f-prefer','쓰고 싶은 방식'],['continue','#f-continue','사용 의향']].find(([k])=>!ans[k]);
   if(miss){st.classList.add('bad');st.textContent=miss[2]+' 질문에 답해 주세요.';$(miss[1]).querySelector('input').focus();return}
+  const digits=ans.phone.replace(/\D/g,'');
+  const drawBad=m=>{st.classList.add('bad');st.textContent=m};
+  if(digits&&!ans.draw_agree){drawBad('추첨에 응모하시려면 개인정보 수집과 이용에 동의해 주세요. 응모하지 않으시려면 휴대폰 번호를 지워 주세요.');$('#draw_agree').focus();return}
+  if(ans.draw_agree&&!digits){drawBad('추첨에 응모하시려면 휴대폰 번호를 적어 주세요. 응모하지 않으시려면 동의 체크를 풀어 주세요.');$('#phone').focus();return}
+  if(digits&&!/^01\d{8,9}$/.test(digits)){drawBad('휴대폰 번호를 다시 확인해 주세요. 010으로 시작하는 번호를 적어 주세요.');$('#phone').focus();return}
+  // 시트가 숫자로 바꿔 앞의 0을 지우지 않도록 하이픈 형식으로 보낸다
+  if(digits)ans.phone=digits.replace(/^(\d{3})(\d{3,4})(\d{4})$/,'$1-$2-$3');
   const btn=$('#submit');btn.disabled=true;st.textContent='제출하는 중이에요. 잠시만 기다려 주세요.';
   if(!CONFIG.endpoint){st.textContent='미리보기 모드라 저장되지 않았어요. 실제 배포 때는 설정의 endpoint를 채워 주세요.';btn.disabled=false;return}
   try{
