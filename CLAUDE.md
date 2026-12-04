@@ -120,7 +120,7 @@ Personal memory (incremental SQL `supabase/sql/20261204_memory_vector.sql`): pgv
 
 - 기본 모드(묘사)와 대화 모드를 하나로 합친다. 앱은 사용자 입력과 최신 카메라 사진을 Edge Function `seenario-agent`로 보낸다. 에이전트는 생각 → 도구 사용 → 판단을 최대 3번 반복한 뒤 답한다.
 - 사진 촬영과 소리 재생은 앱이 맡는다. 서버는 응답의 `actions`로 무엇을 할지 지시만 한다.
-- `seenario-agent`(서버 15초 제한)는 지금 **Gemini만** 쓴다. describe는 반복 없이 사진 → Gemini 1번 → 묘사이고(`detail`이 `brief`면 1~2문장), 사진이 없으면 400 `image_required`라서 앱이 `describe-scene`으로 대신 묘사한다. speech는 Gemini 함수 호출로 최대 3번 반복하며, 소리 모드가 켜져 있으면 `pick_sound`/`stop_sound` 도구를 준다. sound(`sound_request.ts`)는 반복 없이 사진 → Gemini 1번(`tags`, `existing_sounds`만) → 곡 고르기이고, `speech`/`display`는 빈 문자열이다. `sound_mode`가 `off`면 400 `sound_mode_off`, 사진이 없으면 400 `image_required`. 곡 고르기는 describe·speech·sound 모두 `tools/sound.ts`를 쓰고, 고른 곡은 `actions`의 `play_sound`(volume 0.4)로 보낸다.
+- `seenario-agent`(서버 15초 제한)는 지금 **Gemini만** 쓴다. describe는 반복 없이 사진 → Gemini 1번 → 묘사이고(`detail`이 `brief`면 1~2문장, 같은 호출에서 엽서 공유용 사진 검사 `photo_ok`/`photo_issue`도 판단), 사진이 없으면 400 `image_required`라서 앱이 `describe-scene`으로 대신 묘사한다. speech는 Gemini 함수 호출로 최대 3번 반복하며, 소리 모드가 켜져 있으면 `pick_sound`/`stop_sound` 도구를 준다. sound(`sound_request.ts`)는 반복 없이 사진 → Gemini 1번(`tags`, `existing_sounds`만) → 곡 고르기이고, `speech`/`display`는 빈 문자열이다. `sound_mode`가 `off`면 400 `sound_mode_off`, 사진이 없으면 400 `image_required`. 곡 고르기는 describe·speech·sound 모두 `tools/sound.ts`를 쓰고, 고른 곡은 `actions`의 `play_sound`(volume 0.4)로 보낸다.
 - Edge Function 공용 코드는 `supabase/functions/_shared/`에 있다: `gemini.ts`(여러 키 × 모델 시간차 호출. 키는 secret `GEMINI_API_KEY_<이름>`(또는 `GEMINI_KEY_<이름>`)마다 하나씩 두고, DB·로그에는 이름(예: `ojy1`)만 남긴다. 키는 모델마다 오늘(태평양 시간) 성공 요청이 가장 적은 것부터 쓴다. 모델 후보 순서는 secret `GEMINI_MODELS`로 바꿀 수 있고, 없으면 무료 한도가 넉넉한 Flash Lite부터 부른다. 2.5초 안에 답이 없으면 다음 모델을 같이 출발시킨다. 503·응답 없음(8초 넘게 답이 없다가 취소)·시간 초과는 그 모델을 모든 키에서 10분, 429는 그 키×모델만 Google이 알려 준 시간(하루 한도면 태평양 자정)까지, 키 오류(401/402 결제·크레딧/403/잘못된 키)는 그 키를 1시간 건너뛴다. 429·키 오류면 같은 모델을 다음 키로 바로 다시 부른다. 생각 단계를 지원하지 않는 모델은 낮춰서 다시 보낸다), `model_status.ts`(키×모델별 건너뛰기와 오늘 요청 수·토큰 수를 테이블 `gemini_model_status`에 두어 모든 인스턴스가 함께 본다. `key_name`/`model`의 `*`는 "모든 키/모든 모델". 사용량 더하기는 DB 함수 `gemini_record_usage()`. service role로만 접근), `http.ts`(응답, 사용자 확인), `sound_pick.ts`(describe-scene의 음원 선택), `sound_tags.ts`.
 - 기존 `describe-scene`은 대신 묘사용으로 남긴다. 요청 본문의 선택 `detail`이 `"brief"`면 1~2문장으로 묘사한다. 현재 `describe-scene`은 `{ description, model }`을 돌려준다. `user_settings.sound_mode`가 `ambient`/`music`이면 `soundMode`, `tags`(`SOUND_TAGS` 값), `sound`도 함께 돌려준다. `sound`는 `{ id, title, mode, url(1시간 signed URL), loopable, tags }` 형태이고, 고르지 못하면 `null`이다. 앱(`SceneDescriber`)은 아직 이 값들을 로그로만 남긴다.
 - **개인화 메모리**(`seenario-agent/memory.ts`, `memory_tools.ts`, `_shared/embedding.ts`): 사진은 저장하지 않고 글만 `memories`에 저장한다.
@@ -163,13 +163,15 @@ Personal memory (incremental SQL `supabase/sql/20261204_memory_vector.sql`): pgv
   "expects_reply": "boolean (선택)",
   "description": "string (선택, describe만)",
   "photo_ok": "boolean (선택, describe만)",
-  "photo_issue": "face | personal_info | private_place | blurry (선택)"
+  "photo_issue": "face | personal_info | private_place | blurry (선택, describe만)"
 }
 ```
 
 - `expects_reply`: `speech`가 사용자에게 묻는 말(물음표)로 끝나면 `true`. 앱은 TTS를 다 읽은 뒤 알림음을 내고 한 번 더 듣는다. 없으면 `false`로 본다.
-- `description`: 기억 질문을 뺀 묘사만. 앱은 엽서 글로 쓰고, 없으면 `speech`를 쓴다.
-- `photo_ok`/`photo_issue`: describe와 같은 Gemini 호출에서 사진을 공유해도 되는지 판단한다. 걸리는 것: `face`(알아볼 수 있는 얼굴, 셀카·비친 얼굴·아이 포함. 뒷모습이나 멀리 작은 사람은 통과), `personal_info`(신분증·카드·서류·송장·화면 속 메시지), `private_place`(화장실·탈의실·진료실 등), `blurry`(흔들림·어두움·흐림). 애매하면 false. 판단하지 못했으면 두 필드를 모두 뺀다. `photo_issue`는 `photo_ok`가 false일 때만.
+- `description`: describe 응답에만 있다. 기억을 잇는 질문을 붙이기 전의 묘사로, 앱은 엽서 글로 쓴다. 질문이 없으면 `speech`와 같다. 앱은 없으면 `speech`를 쓴다.
+- `photo_ok` / `photo_issue`(엽서 공유용 사진 검사): describe 응답에만, 모든 모드(brief 포함)에서 묘사와 같은 Gemini 호출로 판단한다. 공유해도 되면 `photo_ok: true`. 아니면 `photo_ok: false`와 이유 코드 하나를 보낸다.
+  - 이유 코드는 `face`(알아볼 수 있는 얼굴, 뒷모습·멀리 작은 사람은 통과), `personal_info`(읽을 수 있는 개인정보), `private_place`(화장실·탈의실·진료실 등), `blurry`(흔들림·어두움·흐림)이고, 여러 개면 이 순서에서 앞의 것 하나만 보낸다. 애매하면 `false`다.
+  - 판단을 못 받았으면(필드 누락, 파싱 실패, `false`인데 이유 코드가 없음) 두 필드를 모두 뺀다. 앱은 필드가 없으면 "확인 못 함"으로 본다. speech·sound 응답과 `describe-scene`에는 없다. 로그에는 코드만 남긴다.
 
 #### input_type `"sound"` (소리만 고르는 요청)
 
