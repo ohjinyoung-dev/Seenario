@@ -49,6 +49,9 @@ interface VoiceCommandListener {
     /** "처음부터": 대화 기록을 지운다. */
     fun onResetRequested() {}
 
+    /** "기억 지워줘": 기억을 모두 지운다(말 자체가 분명한 의도라 다시 묻지 않는다). */
+    fun onForgetMemoriesRequested() {}
+
     /** "절전 모드 켜"([on] = true) / "절전 모드 꺼"(false). */
     fun onPowerSaveRequested(on: Boolean) {}
 }
