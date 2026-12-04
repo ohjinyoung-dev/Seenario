@@ -62,11 +62,12 @@ class TtsSpeaker(
      * [text]를 읽는다. [yieldToTalkBack]이면 읽는 도중 TalkBack이 말을 시작할 때 씨나리오가 멈춘다
      * (읽기 시작 직후 [TalkBackPriority.GRACE_MS] 안은 제외).
      * [onDone]은 끝까지 읽었을 때만 메인 스레드에서 부른다. 새 문장, [stop], 에러로 끊기면 부르지 않는다.
+     * TTS를 쓸 수 없어(초기화 실패) 읽지 못하면 false.
      */
-    fun speak(text: String, yieldToTalkBack: Boolean = false, onDone: (() -> Unit)? = null) {
+    fun speak(text: String, yieldToTalkBack: Boolean = false, onDone: (() -> Unit)? = null): Boolean {
         if (failed) {
             Log.w(TAG, "TTS 사용 불가, 말하지 못함: $text")
-            return
+            return false
         }
         setSpeaking(true)
         // 이전 문장은 바로 끊는다. 끊긴 문장의 종료 콜백이 상태를 바꾸지 않도록 id를 먼저 지운다.
@@ -83,6 +84,7 @@ class TtsSpeaker(
         interruptedTalkBack = false
         mainHandler.removeCallbacks(flushPendingRunnable)
         flushPending()
+        return true
     }
 
     fun stop() {

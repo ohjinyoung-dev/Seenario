@@ -89,6 +89,12 @@ data class AgentResponse(
      * 서버가 보내지 않으면(이전 서버) false.
      */
     @SerialName("expects_reply") val expectsReply: Boolean = false,
+    /** describe만: 기억 질문을 뺀 묘사. 엽서에 쓴다. 없으면 [speech]를 쓴다. */
+    val description: String? = null,
+    /** describe만: 사진을 공유해도 되는지. 서버가 판단하지 못했으면 null. */
+    @SerialName("photo_ok") val photoOk: Boolean? = null,
+    /** [photoOk]가 false일 때 이유 코드: face, personal_info, private_place, blurry. */
+    @SerialName("photo_issue") val photoIssue: String? = null,
 )
 
 /** 앱이 할 일. `sound/SoundPlayer`가 실행한다. */
