@@ -153,12 +153,14 @@ Personal memory (incremental SQL `supabase/sql/20261204_memory_vector.sql`): pgv
     "loopable": "boolean (선택)"
   }],
   "expects_reply": "boolean (선택)",
+  "description": "string (선택, describe만)",
   "photo_ok": "boolean (선택, describe만)",
   "photo_issue": "face | personal_info | private_place | blurry (선택, describe만)"
 }
 ```
 
 - `expects_reply`: `speech`가 사용자에게 묻는 말(물음표)로 끝나면 `true`. 앱은 TTS를 다 읽은 뒤 한 번 더 들을 수 있다(앱 처리는 앱 담당, 아직 미구현). 없으면 `false`로 본다.
+- `description`: describe 응답에만 있다. 기억을 잇는 질문을 붙이기 전의 묘사로, 엽서에 질문이 들어가지 않게 쓴다. 질문이 없으면 `speech`와 같다. 앱은 없으면 `speech`를 쓴다.
 - `photo_ok` / `photo_issue`(엽서 공유용 사진 검사): describe 응답에만, 모든 모드(brief 포함)에서 묘사와 같은 Gemini 호출로 판단한다. 공유해도 되면 `photo_ok: true`. 아니면 `photo_ok: false`와 이유 코드 하나를 보낸다.
   - 이유 코드는 `face`(알아볼 수 있는 얼굴, 뒷모습·멀리 작은 사람은 통과), `personal_info`(읽을 수 있는 개인정보), `private_place`(화장실·탈의실·진료실 등), `blurry`(흔들림·어두움·흐림)이고, 여러 개면 이 순서에서 앞의 것 하나만 보낸다. 애매하면 `false`다.
   - 판단을 못 받았으면(필드 누락, 파싱 실패, `false`인데 이유 코드가 없음) 두 필드를 모두 뺀다. 앱은 필드가 없으면 "확인 못 함"으로 본다. speech·sound 응답과 `describe-scene`에는 없다. 로그에는 코드만 남긴다.

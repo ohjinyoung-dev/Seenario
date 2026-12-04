@@ -133,7 +133,8 @@ export async function describe(ctx: AgentContext): Promise<AgentResponse> {
   const actions: AgentAction[] = [];
   if (pick?.sound) actions.push(playAction(pick.sound));
   const speech = question ? `${description} ${question}` : description;
-  return { speech, display: speech, actions, expects_reply: endsWithQuestion(speech), ...photo };
+  // description은 질문을 붙이기 전의 묘사. 엽서에는 질문 없이 이것만 쓴다.
+  return { speech, display: speech, actions, expects_reply: endsWithQuestion(speech), description, ...photo };
 }
 
 /** 방문을 기억하고, 조건이 맞으면 기억을 잇는 질문을 만든다. 질문을 만들지 않으면 빈 문자열. 절대 throw하지 않는다. */

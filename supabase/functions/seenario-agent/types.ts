@@ -34,6 +34,8 @@ export type AgentResponse = {
   actions: AgentAction[];
   /** speech가 사용자에게 묻는 말로 끝나면 true(앱이 TTS 뒤 한 번 더 들을 수 있게). 선택 필드라 예전 앱은 무시한다. */
   expects_reply?: boolean;
+  /** describe만. 기억을 잇는 질문을 붙이기 전의 묘사(엽서에 쓴다). 질문이 없으면 speech와 같다. */
+  description?: string;
   /** describe만. 이 사진을 엽서로 공유해도 되면 true. 판단을 못 받았으면 photo_issue와 함께 뺀다. */
   photo_ok?: boolean;
   /** describe만. photo_ok가 false일 때만 보내는 이유 코드. */
