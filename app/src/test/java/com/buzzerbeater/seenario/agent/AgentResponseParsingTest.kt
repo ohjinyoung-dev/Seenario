@@ -58,6 +58,20 @@ class AgentResponseParsingTest {
     }
 
     @Test
+    fun parse_photoCheckAndDescription() {
+        val response = AgentJson.parseResponse(
+            """{ "speech": "묘사. 질문?", "display": "d", "description": "묘사.", "photo_ok": false, "photo_issue": "face" }""",
+        )
+        assertEquals("묘사.", response.description)
+        assertEquals(false, response.photoOk)
+        assertEquals("face", response.photoIssue)
+        val missing = AgentJson.parseResponse("""{ "speech": "s", "display": "d" }""")
+        assertNull(missing.description)
+        assertNull(missing.photoOk)
+        assertNull(missing.photoIssue)
+    }
+
+    @Test
     fun parse_missingActions_isEmpty() {
         val response = AgentJson.parseResponse("""{ "speech": "안녕", "display": "안녕" }""")
         assertTrue(response.actions.isEmpty())

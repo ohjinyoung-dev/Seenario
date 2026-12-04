@@ -81,6 +81,10 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.buzzerbeater.seenario.agent.AgentAction
 import com.buzzerbeater.seenario.agent.MemoryStore
+import com.buzzerbeater.seenario.share.Moment
+import com.buzzerbeater.seenario.share.PostcardKind
+import com.buzzerbeater.seenario.share.PostcardSharer
+import com.buzzerbeater.seenario.share.SharePolicy
 import com.buzzerbeater.seenario.agent.AgentClient
 import com.buzzerbeater.seenario.agent.AgentRequest
 import com.buzzerbeater.seenario.agent.AgentResponse
@@ -131,6 +135,9 @@ private const val TAG = "SEENARIO"
 
 /** 에이전트 응답의 actions 등 에이전트 관련 로그. */
 private const val AGENT_TAG = "SEENARIO_AGENT"
+
+/** 엽서 공유 로그. 사진과 글 내용은 남기지 않는다. */
+private const val SHARE_TAG = "SEENARIO_SHARE"
 
 /** 이만큼 누르고 있으면 듣지 않고 바로 묘사한다. */
 private const val LONG_PRESS_DESCRIBE_MS = 1_000L
@@ -185,6 +192,12 @@ private object Session {
 
     /** 사용자가 이미 말로 모드를 바꿨으면 늦게 끝난 시작 처리(DB를 off로 저장)가 덮어쓰지 않게 한다. */
     var soundModeChangedByUser = false
+
+    /**
+     * 마지막 묘사의 순간(글 + 그 묘사에 쓴 사진 1장 + 서버 사진 검사 결과). "보내줘"로 엽서를 만들 때 쓴다.
+     * 메모리에만 두고 디스크에 쓰지 않는다. 새 묘사가 오면 바뀌고, 앱을 다시 켜면 사라진다.
+     */
+    var lastMoment: Moment? = null
 
     private var lastSoundMode: LastSoundMode? = null
 
@@ -257,6 +270,7 @@ class SeenarioController(
     private val agent = AgentClient.create(SupabaseProvider.client)
     private val soundModeStore = SoundModeStore(SupabaseProvider.client)
     private val memoryStore = MemoryStore(SupabaseProvider.client)
+    private val postcards = PostcardSharer(activity.applicationContext)
 
     /** 에이전트 응답의 play_sound / stop_sound를 실행한다. */
     private val player = SoundPlayer(
@@ -386,6 +400,8 @@ class SeenarioController(
         duckWhileSpeaking()
         dimWhilePowerSave()
         countConversations()
+        // 지난번에 공유한 엽서 파일은 앱을 켤 때 지운다(받는 앱이 다 읽었을 시간이 지났으므로).
+        activity.lifecycleScope.launch { postcards.clear() }
     }
 
     /** 듣는 중이나 생각하는 중이 될 때마다 [conversationCount]를 올린다. */
@@ -618,6 +634,29 @@ class SeenarioController(
      * "기억 지워줘": 다녀간 곳과 들려준 이야기 기억을 바로 모두 지운다(다시 묻지 않음).
      * 대화 기록과 "다시"의 대상은 그대로 둔다.
      */
+    /**
+     * "보내줘" / "글만 보내줘": 마지막 묘사의 순간을 엽서로 공유한다. 규칙은 [SharePolicy].
+     * 안내를 다 읽은 뒤 공유 창을 연다(공유 창이나 받는 앱이 앱을 가리면 읽던 안내가 끊기므로).
+     * 생각하는 중이어도 이미 받은 마지막 묘사는 보낼 수 있다.
+     */
+    override fun onShareRequested(textOnly: Boolean) {
+        val moment = Session.lastMoment
+        val outcome = SharePolicy.decide(moment, textOnly)
+        Log.d(SHARE_TAG, "share textOnly=$textOnly → ${outcome.send ?: "보내지 않음"} (photo_ok=${moment?.photoOk}, issue=${moment?.photoIssue})")
+        val kind = outcome.send
+        if (kind == null || moment == null) {
+            voice.speak(outcome.message)
+            return
+        }
+        val photo = if (kind == PostcardKind.PHOTO) moment.jpeg else null
+        voice.speakThen(outcome.message) {
+            if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@speakThen
+            activity.lifecycleScope.launch {
+                if (!postcards.share(activity, moment.text, photo)) voice.speak(SharePolicy.MSG_FAILED)
+            }
+        }
+    }
+
     override fun onForgetMemoriesRequested() {
         activity.lifecycleScope.launch {
             val message = try {
@@ -851,7 +890,18 @@ class SeenarioController(
             }
             val remainingMs = AGENT_TIMEOUT_MS - (SystemClock.elapsedRealtime() - startMs)
             when {
-                response != null -> onAgentResponse(input, response, request.soundMode, seq)
+                response != null -> {
+                    // 묘사면 엽서로 보낼 수 있게 글과 사진, 사진 검사 결과를 남긴다(대화 답변은 공유 대상이 아님).
+                    if (type == InputType.DESCRIBE) {
+                        Session.lastMoment = Moment(
+                            text = response.description?.takeIf { it.isNotBlank() } ?: response.speech,
+                            jpeg = jpeg,
+                            photoOk = response.photoOk,
+                            photoIssue = response.photoIssue,
+                        )
+                    }
+                    onAgentResponse(input, response, request.soundMode, seq)
+                }
                 type == InputType.DESCRIBE && remainingMs > 0 -> startFallbackDescribe(input, remainingMs)
                 else -> failAgent()
             }
@@ -924,6 +974,8 @@ class SeenarioController(
         val input = fallbackInput ?: return
         finishFallback()
         Session.history.addExchange(input, description)
+        // 대신 묘사는 사진 검사 결과가 없어서 "보내줘"면 글 엽서로 보낸다.
+        Session.lastMoment = Moment(text = description, jpeg = null, photoOk = null, photoIssue = null)
         lastAnswer = description
         show(description)
     }
