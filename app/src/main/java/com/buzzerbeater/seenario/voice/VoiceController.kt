@@ -3,8 +3,12 @@ package com.buzzerbeater.seenario.voice
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
 import android.speech.SpeechRecognizer
 import android.util.Log
 import android.view.KeyEvent
@@ -78,6 +82,12 @@ class VoiceController(
         private set
     private var mediaSession: MediaSession? = null
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** 대답을 기다리며 다시 들을 때 듣기 직전에 내는 짧은 알림음. 처음 쓸 때 만든다. */
+    private var cueTone: ToneGenerator? = null
+    private val listenAfterCueRunnable = Runnable { startReplyListening() }
+
     private val permissionLauncher = activity.registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted -> onPermissionResult(granted) }
@@ -99,6 +109,7 @@ class VoiceController(
     }
 
     override fun onStop(owner: LifecycleOwner) {
+        mainHandler.removeCallbacks(listenAfterCueRunnable)
         speech.destroy()
         tts.stop()
         releaseMediaSession()
@@ -106,6 +117,9 @@ class VoiceController(
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
+        mainHandler.removeCallbacks(listenAfterCueRunnable)
+        cueTone?.release()
+        cueTone = null
         speech.destroy()
         tts.shutdown()
         releaseMediaSession()
@@ -129,6 +143,8 @@ class VoiceController(
             }
             return
         }
+        // 알림음 뒤 듣기를 기다리던 중이면 그 듣기는 취소하고 지금 듣는다.
+        mainHandler.removeCallbacks(listenAfterCueRunnable)
         if (speech.isListening) return
         // 말하는 중에 누르면 말을 끊고 바로 듣는다.
         if (tts.isSpeaking) tts.stop()
@@ -140,8 +156,44 @@ class VoiceController(
     /**
      * 안내 문장을 읽는다. 이전 문장은 끊는다. 말하는 동안 [uiState]의 상태는 SPEAKING이다.
      * [yieldToTalkBack]이면 읽는 도중 TalkBack이 말을 시작할 때 씨나리오가 멈춘다(사용법처럼 긴 글).
+     * [listenAfter]면 끝까지 읽은 뒤 짧은 알림음을 내고 한 번 듣는다(에이전트가 질문하고 대답을 기다릴 때).
+     * 중간에 끊기면(화면 탭, 새 안내, TalkBack에 양보, 앱 벗어남) 듣지 않는다.
      */
-    fun speak(text: String, yieldToTalkBack: Boolean = false) = tts.speak(text, yieldToTalkBack)
+    fun speak(text: String, yieldToTalkBack: Boolean = false, listenAfter: Boolean = false) {
+        mainHandler.removeCallbacks(listenAfterCueRunnable)
+        tts.speak(text, yieldToTalkBack, onDone = if (listenAfter) ::listenForReply else null)
+    }
+
+    /**
+     * 질문을 다 읽은 뒤 대답을 듣는다. 사용자가 모르는 사이에 마이크가 켜지지 않도록 먼저 알림음을 내고,
+     * 알림음이 인식에 섞이지 않게 끝난 뒤에 듣기 시작한다. 아무 말이 없으면 조용히 대기 중으로 돌아간다.
+     */
+    private fun listenForReply() {
+        if (!canListenForReply()) return
+        Log.d(TAG, "대답 기다림 → 알림음 뒤 듣기")
+        playCue()
+        mainHandler.postDelayed(listenAfterCueRunnable, CUE_TO_LISTEN_MS)
+    }
+
+    private fun startReplyListening() {
+        if (!canListenForReply()) return
+        speech.listenOnce()
+        if (speech.isListening) updateStatus(VoiceStatus.LISTENING)
+    }
+
+    private fun canListenForReply(): Boolean =
+        speechAvailable && hasPermission() && !speech.isListening && !tts.isSpeaking &&
+            activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
+    private fun playCue() {
+        try {
+            val tone = cueTone ?: ToneGenerator(AudioManager.STREAM_MUSIC, CUE_VOLUME).also { cueTone = it }
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP, CUE_DURATION_MS)
+        } catch (e: RuntimeException) {
+            // 알림음을 낼 수 없는 기기에서도 듣기는 한다.
+            Log.w(TAG, "알림음 재생 실패", e)
+        }
+    }
 
     /** 트리거 키(헤드셋 버튼)면 소비(true)한다. 볼륨 키는 소비하지 않으므로 볼륨이 그대로 조절된다. */
     fun handleKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -237,6 +289,7 @@ class VoiceController(
             VoiceCommand.REPEAT -> listener.onRepeatRequested()
             VoiceCommand.POWER_SAVE_ON -> listener.onPowerSaveRequested(true)
             VoiceCommand.POWER_SAVE_OFF -> listener.onPowerSaveRequested(false)
+            VoiceCommand.FORGET_MEMORIES -> listener.onForgetMemoriesRequested()
             VoiceCommand.USAGE -> listener.onUsageRequested()
             VoiceCommand.USAGE_DETAILED -> listener.onDetailedUsageRequested()
             VoiceCommand.UNKNOWN -> if (!heard.isNullOrBlank()) listener.onSpeechInput(heard)
@@ -305,6 +358,11 @@ class VoiceController(
                 "계속 거부되면 설정에서 마이크 권한을 켜 주세요."
         const val GREETING_NO_SPEECH = "화면을 누르면 주변을 묘사해 드려요."
         const val MSG_LISTEN_FAILED = "잘 듣지 못했어요. 다시 눌러 말해 주세요."
+
+        /** 대답 듣기 알림음 길이와 크기(0~100), 알림음을 내고 듣기 시작할 때까지의 시간. */
+        const val CUE_DURATION_MS = 150
+        const val CUE_VOLUME = 80
+        const val CUE_TO_LISTEN_MS = 250L
 
         /** 시작 안내에 덧붙일 말을 기다리는 최대 시간. */
         const val GREETING_EXTRA_WAIT_MS = 1_000L

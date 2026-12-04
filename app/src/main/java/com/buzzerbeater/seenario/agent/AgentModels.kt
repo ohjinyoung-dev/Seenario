@@ -84,6 +84,11 @@ data class AgentResponse(
     val speech: String,
     val display: String,
     val actions: List<AgentAction> = emptyList(),
+    /**
+     * 답이 질문으로 끝나서 사용자의 대답을 기다리는지. true면 다 읽은 뒤 알림음을 내고 한 번 듣는다.
+     * 서버가 보내지 않으면(이전 서버) false.
+     */
+    @SerialName("expects_reply") val expectsReply: Boolean = false,
 )
 
 /** 앱이 할 일. `sound/SoundPlayer`가 실행한다. */
