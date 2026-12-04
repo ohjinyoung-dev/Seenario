@@ -28,12 +28,20 @@ export type AgentAction = {
   loopable?: boolean;
 };
 
-export type AgentResponse = { speech: string; display: string; actions: AgentAction[] };
+export type AgentResponse = {
+  speech: string;
+  display: string;
+  actions: AgentAction[];
+  /** speech가 사용자에게 묻는 말로 끝나면 true(앱이 TTS 뒤 한 번 더 들을 수 있게). 선택 필드라 예전 앱은 무시한다. */
+  expects_reply?: boolean;
+};
 
 /** 요청 하나를 처리하는 데 필요한 것. */
 export type AgentContext = {
   /** 사용자 토큰이 실린 클라이언트(RLS가 이 사용자 기준). */
   supabase: SupabaseClient;
+  /** 호출한 사용자 id(auth.users). 기억을 저장할 때 쓴다. */
+  userId: string;
   request: AgentRequest;
   /** 이 시각(Date.now() 기준)까지 응답해야 한다. */
   deadlineAt: number;

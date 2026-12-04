@@ -25,6 +25,11 @@ export function userClient(req: Request): { supabase: SupabaseClient; token: str
 
 /** 로그인한(익명 포함) 사용자의 토큰인지 확인한다. */
 export async function isSignedIn(supabase: SupabaseClient, token: string): Promise<boolean> {
+  return (await signedInUserId(supabase, token)) !== null;
+}
+
+/** 로그인한(익명 포함) 사용자의 id. 토큰이 진짜가 아니면 null. */
+export async function signedInUserId(supabase: SupabaseClient, token: string): Promise<string | null> {
   const { data, error } = await supabase.auth.getUser(token);
-  return !error && !!data.user;
+  return !error && data.user ? data.user.id : null;
 }

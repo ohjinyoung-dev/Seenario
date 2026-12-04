@@ -269,3 +269,92 @@ as $$
 $$;
 revoke execute on function public.gemini_record_usage(text, text, date, bigint, bigint, integer) from public, anon, authenticated;
 grant execute on function public.gemini_record_usage(text, text, date, bigint, bigint, integer) to service_role;
+
+-- ===========================================================================
+-- 개인화 메모리 + 벡터 검색 (2026-12-04, 증분 SQL: supabase/sql/20261204_memory_vector.sql)
+-- ===========================================================================
+create extension if not exists vector with schema extensions;
+
+-- ---------------------------------------------------------------------------
+-- memories: 종류와 임베딩
+-- ---------------------------------------------------------------------------
+alter table public.memories
+    add column if not exists kind text not null default 'story';
+
+alter table public.memories drop constraint if exists memories_kind_check;
+alter table public.memories add constraint memories_kind_check
+    check (kind in ('visit', 'story'));
+
+alter table public.memories
+    add column if not exists embedding extensions.vector(768);
+
+-- 행이 많아지면(수천 개 이상) 아래 인덱스를 만든다. 지금은 사용자별 행이 적어 필요 없다.
+-- create index if not exists memories_embedding_idx
+--     on public.memories using hnsw (embedding extensions.vector_cosine_ops);
+
+-- ---------------------------------------------------------------------------
+-- user_profile
+-- ---------------------------------------------------------------------------
+create table if not exists public.user_profile (
+    user_id    uuid primary key default auth.uid() references auth.users (id) on delete cascade,
+    summary    text not null default '' check (char_length(summary) <= 1000),
+    updated_at timestamptz not null default now()
+);
+
+drop trigger if exists user_profile_set_updated_at on public.user_profile;
+create trigger user_profile_set_updated_at
+    before update on public.user_profile
+    for each row execute function public.set_updated_at();
+
+alter table public.user_profile enable row level security;
+
+drop policy if exists "user_profile_select_own" on public.user_profile;
+create policy "user_profile_select_own" on public.user_profile
+    for select to authenticated using (auth.uid() = user_id);
+drop policy if exists "user_profile_insert_own" on public.user_profile;
+create policy "user_profile_insert_own" on public.user_profile
+    for insert to authenticated with check (auth.uid() = user_id);
+drop policy if exists "user_profile_update_own" on public.user_profile;
+create policy "user_profile_update_own" on public.user_profile
+    for update to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- ---------------------------------------------------------------------------
+-- match_memories: 내 기억 중 query와 의미가 가까운 순서로 match_count개
+-- - similarity = 1 - 코사인 거리 (1에 가까울수록 비슷함)
+-- - filter_kind: 'visit' / 'story' / null(전부)
+-- - since: 이 시각 이후에 저장한 것만 (null이면 전부)
+-- ---------------------------------------------------------------------------
+create or replace function public.match_memories(
+    query extensions.vector(768),
+    match_count int default 3,
+    min_similarity float default 0.75,
+    filter_kind text default null,
+    since timestamptz default null
+) returns table (
+    id uuid,
+    kind text,
+    description text,
+    place_type text,
+    mood text,
+    created_at timestamptz,
+    similarity float
+)
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+    select m.id, m.kind, m.description, m.place_type, m.mood, m.created_at,
+           1 - (m.embedding operator(extensions.<=>) query) as similarity
+    from public.memories m
+    where m.user_id = auth.uid()
+      and m.embedding is not null
+      and (filter_kind is null or m.kind = filter_kind)
+      and (since is null or m.created_at >= since)
+      and 1 - (m.embedding operator(extensions.<=>) query) >= min_similarity
+    order by m.embedding operator(extensions.<=>) query
+    limit least(greatest(match_count, 1), 10);
+$$;
+
+revoke execute on function public.match_memories(extensions.vector, int, float, text, timestamptz) from public, anon;
+grant execute on function public.match_memories(extensions.vector, int, float, text, timestamptz) to authenticated;
