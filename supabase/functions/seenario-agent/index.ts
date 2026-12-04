@@ -5,11 +5,13 @@
 // - speech(그 밖의 말): 생각 → 도구 사용 → 판단을 최대 3번 반복한 뒤 답한다.
 // - sound(소리 모드를 켤 때): 묘사 없이 사진 → Gemini 1번 → 곡 고르기. speech/display는 빈 문자열.
 // - 곡 고르기는 tools/sound.ts를 쓰고, 고른 곡은 actions의 play_sound로 보낸다.
+// - 개인화 메모리(memory.ts): describe는 방문을 글로 기억하고 비슷한 지난 기억으로 질문 1문장을 붙인다.
+//   speech는 기억을 프롬프트에 넣고 remember/update_profile 도구를 쓴다. 응답의 expects_reply는 질문으로 끝나는지.
 // - 사진은 요청 처리에만 쓰고 저장하지 않는다. 로그에도 사진과 사용자 말 전문은 남기지 않는다.
 // - 로그인한(익명 포함) 사용자만 호출할 수 있다.
 
 import { HAS_GEMINI_KEY } from "../_shared/gemini.ts";
-import { isSignedIn, json, userClient } from "../_shared/http.ts";
+import { json, signedInUserId, userClient } from "../_shared/http.ts";
 import { describe } from "./describe.ts";
 import { soundOnly } from "./sound_request.ts";
 import { converse } from "./speech.ts";
@@ -84,13 +86,14 @@ Deno.serve(async (req) => {
 
   try {
     const request = parseRequest(body);
-    if (!(await isSignedIn(client.supabase, client.token))) return json({ error: "unauthorized" }, 401);
+    const userId = await signedInUserId(client.supabase, client.token);
+    if (!userId) return json({ error: "unauthorized" }, 401);
 
     console.log(
       `agent request input_type=${request.input_type} sound_mode=${request.sound_mode} detail=${request.detail} ` +
         `image=${request.image ? "yes" : "no"} history=${request.history.length}`,
     );
-    const ctx: AgentContext = { supabase: client.supabase, request, deadlineAt: started + TOTAL_DEADLINE_MS };
+    const ctx: AgentContext = { supabase: client.supabase, userId, request, deadlineAt: started + TOTAL_DEADLINE_MS };
     const response = request.input_type === "describe"
       ? await describe(ctx)
       : request.input_type === "sound"

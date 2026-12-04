@@ -1,17 +1,49 @@
 // describe: 반복 없이 고정 순서로 처리한다. 사진 → Gemini 1번 → 묘사(+소리 모드면 태그로 곡 고르기 → play_sound).
 // detail이 brief(기본 모드)면 묘사를 1~2문장으로 짧게 한다.
+// 개인화 메모리:
+// - 묘사와 같은 호출에서 장면 요약(scene_summary)을 받아, 방문 기억(visit)으로 백그라운드 저장한다(30분 안 비슷한 방문은 건너뜀).
+// - full이고 바로 앞에서 묻지 않았고 시간이 넉넉하면, 장면 요약과 비슷한 지난 기억을 찾아 "기억을 잇는 질문" 1문장을 묘사 뒤에 붙인다.
+//   질문 단계가 실패하거나 시간이 모자라면 묘사만 보낸다.
 
+import { embedText } from "../_shared/embedding.ts";
 import { callGemini, extractText, parseJsonText } from "../_shared/gemini.ts";
 import type { SoundMode } from "../_shared/sound_pick.ts";
 import { SOUND_TAG_KEYS } from "../_shared/sound_tags.ts";
-import { briefDescribeInstruction, describeInstruction, systemPrompt } from "./prompts.ts";
+import {
+  endsWithQuestion,
+  formatMemoriesForPrompt,
+  loadProfile,
+  matchMemories,
+  type MemoryHit,
+  runInBackground,
+  saveVisit,
+  type SceneInfo,
+  shouldAskQuestion,
+  VISIT_DEDUPE_MS,
+  withTimeout,
+} from "./memory.ts";
+import { briefDescribeInstruction, describeInstruction, memoryQuestionPrompt, systemPrompt } from "./prompts.ts";
 import { logPick, playAction } from "./sound_tools.ts";
 import { type AgentAction, type AgentContext, AgentError, type AgentResponse, EXISTING_SOUNDS, remainingMs } from "./types.ts";
 
+/** 질문 단계를 시작하려면 남아 있어야 하는 시간. */
+const QUESTION_MIN_MS = 4_000;
+/** 장면 요약 임베딩·프로필 읽기에 쓰는 최대 시간. */
+const MEMORY_LOOKUP_MS = 1_500;
+/** 백그라운드 방문 저장에서 임베딩을 기다리는 시간(응답과 상관없이 돈다). */
+const BACKGROUND_EMBED_MS = 8_000;
+const MAX_QUESTION_LENGTH = 200;
+
+const SCENE_PROPERTIES = {
+  scene_summary: { type: "STRING" },
+  place_type: { type: "STRING" },
+  mood: { type: "STRING" },
+};
+
 const SPEECH_ONLY_SCHEMA = {
   type: "OBJECT",
-  properties: { speech: { type: "STRING" } },
-  required: ["speech"],
+  properties: { speech: { type: "STRING" }, ...SCENE_PROPERTIES },
+  required: ["speech", "scene_summary"],
 };
 
 const WITH_SOUND_SCHEMA = {
@@ -20,9 +52,18 @@ const WITH_SOUND_SCHEMA = {
     speech: { type: "STRING" },
     tags: { type: "ARRAY", items: { type: "STRING", enum: SOUND_TAG_KEYS } },
     existing_sounds: { type: "ARRAY", items: { type: "STRING", enum: [...EXISTING_SOUNDS] } },
+    ...SCENE_PROPERTIES,
   },
-  required: ["speech", "tags", "existing_sounds"],
+  required: ["speech", "tags", "existing_sounds", "scene_summary"],
 };
+
+const QUESTION_SCHEMA = {
+  type: "OBJECT",
+  properties: { question: { type: "STRING" } },
+  required: ["question"],
+};
+
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 export async function describe(ctx: AgentContext): Promise<AgentResponse> {
   const { request } = ctx;
@@ -53,17 +94,90 @@ export async function describe(ctx: AgentContext): Promise<AgentResponse> {
   const text = extractText(result.data);
   const parsed = parseJsonText(text);
   // JSON이 아니면 글자 그대로를 묘사로 쓴다.
-  const speech = (typeof parsed?.speech === "string" ? parsed.speech : parsed ? "" : text).trim();
-  if (!speech) {
+  const description = (typeof parsed?.speech === "string" ? parsed.speech : parsed ? "" : text).trim();
+  if (!description) {
     console.error("describe empty response", result.model, text.slice(0, 200));
     throw new AgentError(502, "empty_response");
   }
   console.log(`describe ok model=${result.model} detail=${request.detail}`);
 
+  const scene: SceneInfo = {
+    summary: str(parsed?.scene_summary) || description,
+    placeType: str(parsed?.place_type) || undefined,
+    mood: str(parsed?.mood) || undefined,
+  };
+
+  // 곡 고르기와 기억 단계는 서로 기다릴 필요가 없어서 함께 돌린다.
+  const soundTask = soundOn
+    ? logPick(ctx, request.sound_mode as SoundMode, parsed?.tags, parsed?.existing_sounds, "describe")
+    : Promise.resolve(null);
+  const questionTask = rememberAndAsk(ctx, description, scene);
+  const [pick, question] = await Promise.all([soundTask, questionTask]);
+
   const actions: AgentAction[] = [];
-  if (soundOn) {
-    const pick = await logPick(ctx, request.sound_mode as SoundMode, parsed?.tags, parsed?.existing_sounds, "describe");
-    if (pick.sound) actions.push(playAction(pick.sound));
+  if (pick?.sound) actions.push(playAction(pick.sound));
+  const speech = question ? `${description} ${question}` : description;
+  return { speech, display: speech, actions, expects_reply: endsWithQuestion(speech) };
+}
+
+/** 방문을 기억하고, 조건이 맞으면 기억을 잇는 질문을 만든다. 질문을 만들지 않으면 빈 문자열. 절대 throw하지 않는다. */
+async function rememberAndAsk(ctx: AgentContext, description: string, scene: SceneInfo): Promise<string> {
+  const { request } = ctx;
+  const wantQuestion = request.detail === "full" && shouldAskQuestion(request.history) &&
+    remainingMs(ctx) >= QUESTION_MIN_MS;
+
+  if (!wantQuestion) {
+    runInBackground("visit", embedAndSaveVisit(ctx, scene));
+    return "";
   }
-  return { speech, display: speech, actions };
+
+  try {
+    const [embedding, profile] = await Promise.all([
+      embedText(scene.summary, { task: "RETRIEVAL_DOCUMENT", deadlineMs: MEMORY_LOOKUP_MS }),
+      withTimeout(loadProfile(ctx), MEMORY_LOOKUP_MS, ""),
+    ]);
+
+    let hits: MemoryHit[] = [];
+    if (embedding) {
+      // 방금(30분 안) 저장한 같은 곳의 방문은 "지난 기억"이 아니므로 뺀다. 찾은 뒤에 이번 방문을 저장한다.
+      const recentCutoff = Date.now() - VISIT_DEDUPE_MS;
+      hits = (await withTimeout(matchMemories(ctx, embedding, { count: 6 }), MEMORY_LOOKUP_MS, []))
+        .filter((m) => m.kind === "story" || new Date(m.created_at).getTime() < recentCutoff)
+        .slice(0, 3);
+      runInBackground("visit", saveVisit(ctx, scene, embedding));
+    } else {
+      runInBackground("visit", embedAndSaveVisit(ctx, scene));
+    }
+    console.log(`describe memory hits=${hits.length} profile=${profile ? "yes" : "no"}`);
+
+    const left = remainingMs(ctx) - 500;
+    if (left < 1_500) return "";
+    return await makeQuestion(description, formatMemoriesForPrompt(profile, hits, new Date()), left);
+  } catch (e) {
+    console.error("describe memory step failed", e instanceof Error ? e.message : String(e));
+    return "";
+  }
+}
+
+async function embedAndSaveVisit(ctx: AgentContext, scene: SceneInfo) {
+  const embedding = await embedText(scene.summary, { task: "RETRIEVAL_DOCUMENT", deadlineMs: BACKGROUND_EMBED_MS });
+  if (embedding) await saveVisit(ctx, scene, embedding);
+}
+
+/** 묘사 뒤에 붙일 질문 1문장. 물음표로 끝나지 않거나 너무 길면 버린다. */
+async function makeQuestion(description: string, memoryBlock: string, deadlineMs: number): Promise<string> {
+  const body = {
+    contents: [{ role: "user", parts: [{ text: memoryQuestionPrompt(description, memoryBlock) }] }],
+    generationConfig: {
+      thinkingConfig: { thinkingLevel: "minimal" },
+      responseMimeType: "application/json",
+      responseSchema: QUESTION_SCHEMA,
+    },
+  };
+  const result = await callGemini(body, { deadlineMs });
+  if (!result.data) return "";
+  const question = str(parseJsonText(extractText(result.data))?.question);
+  if (!question || question.length > MAX_QUESTION_LENGTH || !endsWithQuestion(question)) return "";
+  console.log(`describe question ok model=${result.model} memory=${memoryBlock ? "yes" : "no"}`);
+  return question;
 }

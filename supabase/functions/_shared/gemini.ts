@@ -39,6 +39,16 @@ console.log("Gemini keys", JSON.stringify(KEYS.map((k) => k.name)));
 /** 쓸 수 있는 Gemini 키가 하나라도 있는지. 없으면 함수는 server_not_configured로 답한다. */
 export const HAS_GEMINI_KEY = KEYS.length > 0;
 
+/** 키 이름 목록(이름순). 임베딩(embedding.ts)처럼 generateContent가 아닌 호출에서 쓴다. */
+export function geminiKeyNames(): string[] {
+  return KEYS.map((k) => k.name);
+}
+
+/** 이름으로 키 값을 꺼낸다. 값은 로그에 남기지 않는다. */
+export function geminiKey(name: string): string | undefined {
+  return KEY_BY_NAME.get(name);
+}
+
 // 2026-11 AI Studio 무료 한도 기준: Flash Lite 2종은 15 RPM / 500 RPD, Flash 2종은 5 RPM / 20 RPD.
 const DEFAULT_MODELS = "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.6-flash,gemini-3.8-flash";
 const MODELS = (Deno.env.get("GEMINI_MODELS") ?? DEFAULT_MODELS)
