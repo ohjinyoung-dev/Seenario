@@ -9,6 +9,26 @@ class CommandParserTest {
         assertEquals("\"$text\"", expected, CommandParser.parse(text))
 
     @Test
+    fun share() {
+        assertCommand(VoiceCommand.SHARE, "보내줘")
+        assertCommand(VoiceCommand.SHARE, "이거 보내 줘")
+        assertCommand(VoiceCommand.SHARE, "공유해줘")
+        assertCommand(VoiceCommand.SHARE, "공유해 주세요")
+        assertCommand(VoiceCommand.SHARE, "이 순간 엄마한테 보내줄래")
+        // "풍경", "묘사", "다시"가 있어도 공유가 먼저다.
+        assertCommand(VoiceCommand.SHARE, "이 풍경 엄마한테 보내줘")
+        assertCommand(VoiceCommand.SHARE, "다시 보내줘")
+        assertCommand(VoiceCommand.SHARE_TEXT_ONLY, "글만 보내줘")
+        assertCommand(VoiceCommand.SHARE_TEXT_ONLY, "사진 없이 보내줘")
+        assertCommand(VoiceCommand.SHARE_TEXT_ONLY, "사진 빼고 공유해줘")
+        assertCommand(VoiceCommand.SHARE_TEXT_ONLY, "묘사만 보내 줘")
+        // 끝이 부탁하는 말이 아니면 명령이 아니다.
+        assertCommand(VoiceCommand.UNKNOWN, "사진 보내도 돼")
+        assertCommand(VoiceCommand.UNKNOWN, "보내면 누가 받아")
+        assertCommand(VoiceCommand.DESCRIBE, "이 풍경 보내기 전에 묘사해줘")
+    }
+
+    @Test
     fun forgetMemories() {
         assertCommand(VoiceCommand.FORGET_MEMORIES, "기억 지워줘")
         assertCommand(VoiceCommand.FORGET_MEMORIES, "기억을 지워 줘")

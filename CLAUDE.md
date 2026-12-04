@@ -23,10 +23,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
    - 화면을 1초 이상 길게 누르면 듣지 않고 바로 묘사(`input_type: "describe"`)를 요청한다(시끄러운 곳용). TalkBack에서는 두 번 탭하고 누르고 있기.
    - 화면을 세로로 밀면(방향 상관없음, TalkBack은 두 손가락) 사용법을 읽는다. 화면 높이의 1/5 이상 + 세로가 가로의 2배 이상(`sound/SoundModeSwipe.classify`). 가장자리는 OS 제스처가 먼저 가져가므로 사용법에서 "가운데에서 옆으로/위아래로 밀면"이라고 안내한다. 듣는 중에는 무시한다.
 4. 들은 말이 휴대폰 명령이면 앱이 바로 처리한다.
-   - "사용법"/"도움말"/"사용 설명": 할 수 있는 일과 하는 법만 짧게 읽고 화면 아래쪽에 띄운다(묘사·주변 질문, 길게 누르기, 가로 밀기로 모드 변경, '자세한 사용법' 부르는 법). "자세한 사용법"/"사용법 자세히"/"자세한 도움말": 질문 예시와 이어 묻기, 4가지 모드 설명, 말로 모드 바꾸기, 자세히/간단하게 묘사해줘, 절전 모드, 세로 밀기로 사용법 다시 듣기를 읽는다. "다시"는 사용법에서 안내하지 않는다(기능은 그대로). 토론 기록: `docs/discussions/2026-11-30-usage-guide.md`. 다른 명령보다 먼저 검사한다(자세한 사용법이 먼저). "설명"만 있는 말과 "어떻게 써"는 사진 질문일 수 있어 에이전트로 보낸다.
+   - "사용법"/"도움말"/"사용 설명": 할 수 있는 일과 하는 법만 짧게 읽고 화면 아래쪽에 띄운다(묘사·주변 질문, 길게 누르기, 가로 밀기로 모드 변경, '자세한 사용법' 부르는 법). "자세한 사용법"/"사용법 자세히"/"자세한 도움말": 질문 예시와 이어 묻기, 4가지 모드 설명, 말로 모드 바꾸기, 자세히/간단하게 묘사해줘, 절전 모드, 기억과 '기억 지워줘', '보내줘'로 엽서 보내기, 세로 밀기로 사용법 다시 듣기를 읽는다. "다시"는 사용법에서 안내하지 않는다(기능은 그대로). 토론 기록: `docs/discussions/2026-11-30-usage-guide.md`. 다른 명령보다 먼저 검사한다(자세한 사용법이 먼저). "설명"만 있는 말과 "어떻게 써"는 사진 질문일 수 있어 에이전트로 보낸다.
      - 문구는 TalkBack 켜짐/꺼짐(두 번 탭, 두 손가락 밀기)과 음성 인식 가능 여부로 나눈다(`voice/UsageGuide`). 화면 글은 사용법 + 자세한 사용법 전체이고, TalkBack 상태가 바뀌면 바로 바뀐다. 다 읽어도 듣기를 저절로 켜지 않는다. "다시"의 대상(마지막 답변)은 바꾸지 않는다.
      - 사용법을 읽는 도중 TalkBack이 말을 시작하면 씨나리오 TTS가 멈추고 이어 읽지 않는다(읽기 시작 1초 안은 자동 발화로 보고 TalkBack을 멈춤, `voice/TalkBackPriority`). 그 밖의 안내는 TTS가 우선이다(끼어든 TalkBack을 멈춤).
    - "다시": 마지막 답변을 다시 낭독. "설정 열어줘": 시스템 앱 정보 화면. "처음부터": 대화 기록 초기화.
+   - "기억 지워줘"("기억" 뒤 4글자 안에 "지워/삭제해/없애", 물음표나 "지우면"처럼 다른 꼴은 제외): 확인 없이 바로 본인 `memories` 행을 모두 지우고 `user_profile.summary`를 빈 글로 바꾼다(`agent/MemoryStore`). 프로필 비우기 실패는 로그만 남긴다. 대화 기록과 "다시" 대상은 그대로 둔다.
+   - "보내줘"/"공유해줘"("보내·공유해" + "줘·줘요·주세요·줄래"로 끝나는 말, "기억 지워줘" 다음으로 다른 명령보다 먼저): 마지막 **묘사**(대화 답변 아님)의 순간을 엽서로 공유한다(`share/`).
+     - 엽서: 사진(그 묘사에 보낸 1장) + 묘사 글(`description`, 없으면 `speech`) + 맨 아래 "12월 4일 · 씨나리오". 머리말·위치는 넣지 않는다(받는 사람이 "어디 갔어?"라고 물으며 대화가 이어지게). 같은 글을 `EXTRA_TEXT`로도 보낸다.
+     - 사진은 describe 응답의 `photo_ok`가 true일 때만 넣는다. false면 이유(`photo_issue`)를 알려 주고 보내지 않는다("그래도 보내줘"도 막음). "글만 보내줘"/"사진 없이 보내줘"는 글 엽서, 다시 "묘사해줘"는 새 순간. 검사 결과가 없으면(서버 필드 없음, 대신 묘사, 사진 없음) 글 엽서로 보낸다. 규칙은 `share/SharePolicy`.
+     - 안내 TTS를 다 읽은 뒤 공유 창(`Intent.createChooser`)을 연다. 생각하는 중이어도 이미 받은 마지막 묘사는 보낼 수 있다.
    - "절전 모드 켜"/"배터리 절약 모드" / "절전 모드 꺼"("절전"·"절약"에 "꺼·끄·해제·그만·풀"이 있으면 끄기): 절전 모드를 켜고 끈다. 다른 명령보다 먼저 검사한다.
      - 절전 모드에서는 카메라 미리보기를 끄고(검은 화면, 창 밝기 0.01), 사진은 요청할 때만 YUV 프레임에서 1장 만든다(최대 1초 대기). 상태 패널에 "절전 모드"를 표시한다.
      - 말로 고른 것이 없으면 휴대폰 절전 모드를 따르고, 휴대폰 절전 모드가 바뀌면 말로 고른 것을 지우고 다시 따른다(바뀌면 TTS로 알림). 저장하지 않으므로 앱을 켜면 일반 모드로 시작한다(휴대폰이 절전 중이면 절전 모드로 시작하고 시작 안내 끝에 알림).
@@ -52,6 +57,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
    - 최신 카메라 사진을 `LatestFrameProvider`에서 꺼내 `image`(base64 JPEG, 긴 변 768px)로 같이 보낸다. 카메라 준비 전이거나 권한이 없으면 `image` 없이 보낸다. describe에 사진이 없으면 서버가 400 `image_required`를 돌려주고, 앱은 아래 대신 묘사로 넘어간다.
    - 디버그 빌드에서는 Logcat `SEENARIO_AGENT`에 사진 포함 여부와 크기(KB)만 남긴다.
 6. 응답의 `speech`는 TTS로 낭독(상태 "말하는 중"), `display`는 화면 아래쪽에 큰 글씨로 표시 → 끝나면 "대기 중". `actions`(play_sound/stop_sound)는 `sound/SoundPlayer`가 실행한다(아래 Architecture의 `sound/` 설명).
+   - `expects_reply`가 true면 다 읽은 뒤 짧은 알림음(`ToneGenerator`)을 내고 0.25초 뒤 한 번 듣는다(응답마다). 읽는 도중 끊기면(탭, 새 안내, TalkBack 양보, 앱 벗어남) 듣지 않고, 아무 말이 없으면 조용히 대기 중으로 돌아간다.
    - 처리 중 다시 요청: "지금 살펴보는 중이에요" 안내 후 무시.
    - 실패: "주변을 살펴보지 못했어요. 다시 시도해 주세요." 안내. 전체 대기 시간은 20초를 넘지 않는다.
    - describe가 에러로 바로 실패하면 남은 시간 안에서 기존 `describe-scene`(`DescribeTrigger.request()` → 최신 프레임 → Gemini)으로 대신 묘사한다. 20초 시간 초과면 대신 묘사 없이 바로 실패 안내.
@@ -59,8 +65,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### 원칙
 
-- 사진은 기본적으로 저장하지 않는다. 캡처한 이미지는 묘사 요청에만 쓰고 버린다.
-  - 검토 중(미확정): 사용자가 "이 순간 저장해줘"라고 명시적으로 요청할 때만 묘사와 함께 사진을 저장하는 기능. 확정 전까지는 사진 저장 코드를 넣지 않는다.
+- 사진은 저장하지 않는다. 캡처한 이미지는 묘사 요청에 쓰고, 엽서 공유를 위해 **마지막 묘사의 사진 1장만** 메모리(`Session.lastMoment`)에 둔다(새 묘사가 오면 바뀌고, 앱을 다시 켜면 사라짐).
+  - "보내줘"로 공유할 때만 앱 캐시 `share/`에 엽서 파일 1장을 쓰고 FileProvider로 넘긴다. 갤러리에는 저장하지 않고, 다음 공유 전과 앱을 켤 때 지운다.
+  - 사용자는 사진을 확인할 수 없으므로 서버 검사(`photo_ok`)를 통과한 사진만 보낸다.
 - 모든 기능은 TalkBack과 음성만으로 사용 가능해야 한다. 새 UI 요소에는 의미 있는 contentDescription/semantics를 붙이고, 시각적 피드백에만 의존하지 않는다.
 - 코드는 Kotlin + Jetpack Compose.
 
@@ -98,6 +105,7 @@ Runtime logs use the Logcat tag `SEENARIO` (e.g. `adb logcat -s SEENARIO`).
 - `SeenarioScreen.kt` — integration layer. `SeenarioController` wires `voice/` to `agent/` and `camera/`: phone commands (repeat, settings, reset, sound mode), agent requests with a 20 s total budget, describe fallback to `describe-scene` via `DescribeTrigger` when the agent errors, busy/error handling, and the combined camera+mic permission request with a spoken notice. A process-level `Session` object keeps the conversation history and sound mode across Activity recreation. `SeenarioScreen` composes the full-screen camera preview, the single tap layer (push-to-talk), the top status panel (status + current sound mode), and the bottom result text (liveRegion off when TTS already read it). It tracks TalkBack (`talkBackOn`, `TouchExplorationStateChangeListener` registered onStart/onStop) to pick the hint/usage text, and routes vertical swipes to `onSwipeUsage()`.
 - `agent/` — `AgentModels` (request/response classes for the app ↔ agent contract, `InputType`, `SoundMode`, `AgentJson`), `AgentClient` (`create()` picks `FakeAgentClient` or `SupabaseAgentClient` by `BuildConfig.USE_FAKE_AGENT`, default false, overridable in `local.properties`), `FakeAgentClient` (sample responses after 2 s; in debug builds with an ambient/music mode it picks a random active `sounds` row and signs a 1-hour Storage URL via `StorageSigner`), `SupabaseAgentClient` (calls Edge Function `seenario-agent`), `ConversationHistory` (last 6 messages, in memory only).
 - `sound/` — `SoundModeStore` saves `user_settings.sound_mode`. `LastSoundMode` keeps the "last mode" (every user change, `off` included) in DataStore via `LastSoundModeStorage`/`DataStoreLastSoundModeStorage`. `SoundModePolicy` holds the pure rules ("소리 켜" target, startup suggestion line). `SoundPlayer` runs agent sound actions (cache in `files/sounds/<sound_id>` via `SoundCache`, `MediaPlayerSoundEngine`, 2 s fades, volume max 0.5/default 0.4, ducked to 30% while TTS/TalkBack speaks, stops on default mode, ambient↔music switch, and `onStop`); rules live in `SoundPlaybackPolicy`. The one-time safety notice is recorded by `SoundNoticeStorage`. Logs use tag `SEENARIO_SOUND` (never the full URL).
+- `share/` — `SharePolicy` (pure rules for "보내줘"/"글만 보내줘": photo postcard only when `photo_ok` is true, blocked with a reason when false, text postcard when unchecked), `PostcardRenderer` (Canvas → JPEG: photo, description, small date footer), `PostcardSharer` (writes `cacheDir/share/postcard.jpg`, FileProvider `${applicationId}.fileprovider` with `res/xml/share_paths.xml`, `ACTION_SEND` chooser; clears the folder before each share and at startup). Logs use tag `SEENARIO_SHARE` (never the text or photo).
 - `power/` — `PowerSavePolicy` (pure rules: effective state = user choice ?: system power save, TTS notices, startup line). `SeenarioController` tracks `PowerManager.isPowerSaveMode` with an `ACTION_POWER_SAVE_MODE_CHANGED` receiver (registered onStart/onStop), keeps the user choice in `Session.powerSaveChoice`, dims the window, and passes `powerSave` to `CameraStreamScreen` and the status panel.
 - `voice/` — `VoiceController` (push-to-talk, media session, TTS via `speak()`), `SpeechListener`, `TtsSpeaker`, `CommandParser` (phone commands; anything else is `UNKNOWN` and goes to the agent as speech), `UsageGuide` (startup greeting, hint, usage/detailed usage text by TalkBack state and familiarity), `GuideFamiliarity` (successful-launch counts per TalkBack state in DataStore `usage_guide`; once per process; `SeenarioController` records on `onVoiceInputRecognized()` and long-press describe), `TalkBackPriority` (when TTS yields to TalkBack: only `yieldToTalkBack` speech such as the usage guide, after a 1 s grace). Commands reach other modules through `VoiceCommandListener`.
 - `camera/` — `CameraStreamScreen` (preview + latest-frame capture on `DescribeTrigger` requests, no tap/text of its own; with `powerSave` it binds ImageAnalysis only (YUV, no Preview) and `FrameStreamAnalyzer.onDemand` encodes a frame only on `requestFrame()`; in both modes the camera runs at ~15 fps — `CameraFrameRate.pick()` chooses from the device's supported ranges (fixed 10–15 preferred) and it is applied to Preview and ImageAnalysis via Camera2Interop `CONTROL_AE_TARGET_FPS_RANGE`), `FrameStreamAnalyzer`, `SceneDescriber` (calls Edge Function `describe-scene`; now used as the describe fallback). `LatestFrameProvider` (pass it to `CameraStreamScreen` as `latestFrames`; `latest()` returns the newest in-memory frame, or null before the camera is ready or after the camera screen is gone; `fresh()` returns it if under 1.5 s old, otherwise asks the camera for a new frame and waits up to 1 s). `SeenarioController` owns one (`frames`) and puts `fresh()` into agent and sound requests as `image` (base64 JPEG); when it returns null, the request is sent without `image`.
@@ -159,8 +167,8 @@ Personal memory (incremental SQL `supabase/sql/20261204_memory_vector.sql`): pgv
 }
 ```
 
-- `expects_reply`: `speech`가 사용자에게 묻는 말(물음표)로 끝나면 `true`. 앱은 TTS를 다 읽은 뒤 한 번 더 들을 수 있다(앱 처리는 앱 담당, 아직 미구현). 없으면 `false`로 본다.
-- `description`: describe 응답에만 있다. 기억을 잇는 질문을 붙이기 전의 묘사로, 엽서에 질문이 들어가지 않게 쓴다. 질문이 없으면 `speech`와 같다. 앱은 없으면 `speech`를 쓴다.
+- `expects_reply`: `speech`가 사용자에게 묻는 말(물음표)로 끝나면 `true`. 앱은 TTS를 다 읽은 뒤 알림음을 내고 한 번 더 듣는다. 없으면 `false`로 본다.
+- `description`: describe 응답에만 있다. 기억을 잇는 질문을 붙이기 전의 묘사로, 앱은 엽서 글로 쓴다. 질문이 없으면 `speech`와 같다. 앱은 없으면 `speech`를 쓴다.
 - `photo_ok` / `photo_issue`(엽서 공유용 사진 검사): describe 응답에만, 모든 모드(brief 포함)에서 묘사와 같은 Gemini 호출로 판단한다. 공유해도 되면 `photo_ok: true`. 아니면 `photo_ok: false`와 이유 코드 하나를 보낸다.
   - 이유 코드는 `face`(알아볼 수 있는 얼굴, 뒷모습·멀리 작은 사람은 통과), `personal_info`(읽을 수 있는 개인정보), `private_place`(화장실·탈의실·진료실 등), `blurry`(흔들림·어두움·흐림)이고, 여러 개면 이 순서에서 앞의 것 하나만 보낸다. 애매하면 `false`다.
   - 판단을 못 받았으면(필드 누락, 파싱 실패, `false`인데 이유 코드가 없음) 두 필드를 모두 뺀다. 앱은 필드가 없으면 "확인 못 함"으로 본다. speech·sound 응답과 `describe-scene`에는 없다. 로그에는 코드만 남긴다.
@@ -186,7 +194,7 @@ Personal memory (incremental SQL `supabase/sql/20261204_memory_vector.sql`): pgv
 
 ## 파일 담당
 
-- **앱 담당**: `voice/`, `agent/`, `sound/`, `SeenarioScreen.kt`, `supabase/functions/seenario-agent/tools/sound.ts`, Storage 음원
+- **앱 담당**: `voice/`, `agent/`, `sound/`, `share/`, `SeenarioScreen.kt`, `supabase/functions/seenario-agent/tools/sound.ts`, Storage 음원
 - **서버/AI 담당**: `camera/`, `supabase/functions/seenario-agent/`의 나머지, `describe-scene`, `schema.sql`과 DB 변경
 - **공용(수정 전 서로 알리기)**: `MainActivity.kt`, `AndroidManifest.xml`, `libs.versions.toml`, `build.gradle.kts`, `CLAUDE.md`
 

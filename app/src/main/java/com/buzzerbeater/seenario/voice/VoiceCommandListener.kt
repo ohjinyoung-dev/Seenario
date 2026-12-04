@@ -52,6 +52,9 @@ interface VoiceCommandListener {
     /** "기억 지워줘": 기억을 모두 지운다(말 자체가 분명한 의도라 다시 묻지 않는다). */
     fun onForgetMemoriesRequested() {}
 
+    /** "보내줘"([textOnly] = false) / "글만 보내줘"(true): 마지막 묘사를 엽서로 공유한다. */
+    fun onShareRequested(textOnly: Boolean) {}
+
     /** "절전 모드 켜"([on] = true) / "절전 모드 꺼"(false). */
     fun onPowerSaveRequested(on: Boolean) {}
 }

@@ -165,6 +165,15 @@ class VoiceController(
     }
 
     /**
+     * [text]를 끝까지 읽은 뒤 [then]을 부른다(예: 안내를 마치고 공유 창 열기). 중간에 끊기면 부르지 않는다.
+     * TTS를 쓸 수 없는 기기에서는 읽지 못하므로 바로 부른다.
+     */
+    fun speakThen(text: String, then: () -> Unit) {
+        mainHandler.removeCallbacks(listenAfterCueRunnable)
+        if (!tts.speak(text, onDone = then)) then()
+    }
+
+    /**
      * 질문을 다 읽은 뒤 대답을 듣는다. 사용자가 모르는 사이에 마이크가 켜지지 않도록 먼저 알림음을 내고,
      * 알림음이 인식에 섞이지 않게 끝난 뒤에 듣기 시작한다. 아무 말이 없으면 조용히 대기 중으로 돌아간다.
      */
@@ -290,6 +299,8 @@ class VoiceController(
             VoiceCommand.POWER_SAVE_ON -> listener.onPowerSaveRequested(true)
             VoiceCommand.POWER_SAVE_OFF -> listener.onPowerSaveRequested(false)
             VoiceCommand.FORGET_MEMORIES -> listener.onForgetMemoriesRequested()
+            VoiceCommand.SHARE -> listener.onShareRequested(textOnly = false)
+            VoiceCommand.SHARE_TEXT_ONLY -> listener.onShareRequested(textOnly = true)
             VoiceCommand.USAGE -> listener.onUsageRequested()
             VoiceCommand.USAGE_DETAILED -> listener.onDetailedUsageRequested()
             VoiceCommand.UNKNOWN -> if (!heard.isNullOrBlank()) listener.onSpeechInput(heard)
