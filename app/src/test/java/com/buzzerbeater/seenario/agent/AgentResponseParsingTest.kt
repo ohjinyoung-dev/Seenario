@@ -45,6 +45,19 @@ class AgentResponseParsingTest {
     }
 
     @Test
+    fun parse_expectsReply() {
+        val asking = AgentJson.parseResponse("""{ "speech": "요즘도 밤에 작업하세요?", "display": "d", "expects_reply": true }""")
+        assertTrue(asking.expectsReply)
+        val plain = AgentJson.parseResponse("""{ "speech": "s", "display": "d", "expects_reply": false }""")
+        assertFalse(plain.expectsReply)
+    }
+
+    @Test
+    fun parse_missingExpectsReply_isFalse() {
+        assertFalse(AgentJson.parseResponse("""{ "speech": "s", "display": "d" }""").expectsReply)
+    }
+
+    @Test
     fun parse_missingActions_isEmpty() {
         val response = AgentJson.parseResponse("""{ "speech": "안녕", "display": "안녕" }""")
         assertTrue(response.actions.isEmpty())

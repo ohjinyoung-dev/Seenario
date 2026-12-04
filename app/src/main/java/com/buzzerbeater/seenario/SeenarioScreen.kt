@@ -80,6 +80,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.buzzerbeater.seenario.agent.AgentAction
+import com.buzzerbeater.seenario.agent.MemoryStore
 import com.buzzerbeater.seenario.agent.AgentClient
 import com.buzzerbeater.seenario.agent.AgentRequest
 import com.buzzerbeater.seenario.agent.AgentResponse
@@ -255,6 +256,7 @@ class SeenarioController(
     val frames = LatestFrameProvider()
     private val agent = AgentClient.create(SupabaseProvider.client)
     private val soundModeStore = SoundModeStore(SupabaseProvider.client)
+    private val memoryStore = MemoryStore(SupabaseProvider.client)
 
     /** 에이전트 응답의 play_sound / stop_sound를 실행한다. */
     private val player = SoundPlayer(
@@ -612,6 +614,26 @@ class SeenarioController(
         voice.speak(MSG_RESET)
     }
 
+    /**
+     * "기억 지워줘": 다녀간 곳과 들려준 이야기 기억을 바로 모두 지운다(다시 묻지 않음).
+     * 대화 기록과 "다시"의 대상은 그대로 둔다.
+     */
+    override fun onForgetMemoriesRequested() {
+        activity.lifecycleScope.launch {
+            val message = try {
+                memoryStore.clearAll()
+                Log.d(AGENT_TAG, "기억 모두 지움")
+                MSG_MEMORIES_CLEARED
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(AGENT_TAG, "기억 지우기 실패", e)
+                MSG_MEMORIES_CLEAR_FAILED
+            }
+            voice.speak(message)
+        }
+    }
+
     override fun onOpenSettingsRequested() {
         openAppSettings()
     }
@@ -848,7 +870,9 @@ class SeenarioController(
         lastAnswer = response.speech
         // 처음 소리를 틀 때는 응답 뒤에 안전 안내를 이어 읽는다(TTS만. 화면, 대화 기록, "다시"에는 넣지 않음).
         val speech = if (willPlay && !soundNoticeDone) "${response.speech} $MSG_SOUND_SAFETY" else response.speech
-        show(response.display, speech = speech)
+        // 질문으로 끝난 답이면 다 읽은 뒤 알림음을 내고 대답을 한 번 듣는다.
+        if (response.expectsReply) Log.d(AGENT_TAG, "expects_reply → 읽은 뒤 대답 듣기")
+        show(response.display, speech = speech, listenAfter = response.expectsReply)
     }
 
     /**
@@ -917,11 +941,16 @@ class SeenarioController(
         fallbackWatchdog = null
     }
 
-    /** [yieldToTalkBack]이면 읽는 도중 TalkBack이 말을 시작할 때 씨나리오가 멈춘다(사용법). */
-    private fun show(text: String, speech: String = text, yieldToTalkBack: Boolean = false) {
+    /**
+     * [yieldToTalkBack]이면 읽는 도중 TalkBack이 말을 시작할 때 씨나리오가 멈춘다(사용법).
+     * [listenAfter]면 끝까지 읽은 뒤 알림음을 내고 한 번 듣는다(expects_reply).
+     */
+    private fun show(text: String, speech: String = text, yieldToTalkBack: Boolean = false, listenAfter: Boolean = false) {
         shownText = text
         showingUsage = false
-        if (activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) voice.speak(speech, yieldToTalkBack)
+        if (activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            voice.speak(speech, yieldToTalkBack, listenAfter)
+        }
         // TTS를 쓸 수 없는 기기에서는 SPEAKING이 되지 않으므로 TalkBack이 대신 읽게 둔다.
         resultNarrated = voice.uiState.status == VoiceStatus.SPEAKING
     }
@@ -1025,6 +1054,8 @@ class SeenarioController(
 
         /** 화면 길게 누르기처럼 들은 말이 없는 describe 요청의 input. */
         const val DESCRIBE_INPUT = "묘사해줘"
+        const val MSG_MEMORIES_CLEARED = "기억을 모두 지웠어요."
+        const val MSG_MEMORIES_CLEAR_FAILED = "기억을 지우지 못했어요. 다시 시도해 주세요."
         const val MSG_BUSY = "지금 살펴보는 중이에요"
         const val MSG_ERROR = "주변을 살펴보지 못했어요. 다시 시도해 주세요."
         const val MSG_NOTHING_TO_REPEAT = "아직 들려드린 묘사가 없어요. '묘사해줘'라고 말해 주세요."

@@ -9,6 +9,20 @@ class CommandParserTest {
         assertEquals("\"$text\"", expected, CommandParser.parse(text))
 
     @Test
+    fun forgetMemories() {
+        assertCommand(VoiceCommand.FORGET_MEMORIES, "기억 지워줘")
+        assertCommand(VoiceCommand.FORGET_MEMORIES, "기억을 지워 줘")
+        assertCommand(VoiceCommand.FORGET_MEMORIES, "기억 다 지워")
+        assertCommand(VoiceCommand.FORGET_MEMORIES, "기억을 모두 삭제해줘")
+        assertCommand(VoiceCommand.FORGET_MEMORIES, "기억 전부 없애줘")
+        // 질문이나 다른 꼴은 명령이 아니다(에이전트로).
+        assertCommand(VoiceCommand.UNKNOWN, "기억 지우면 어떻게 돼")
+        assertCommand(VoiceCommand.UNKNOWN, "기억 지워도 돼?")
+        assertCommand(VoiceCommand.UNKNOWN, "내가 여기 온 거 기억해?")
+        assertCommand(VoiceCommand.UNKNOWN, "이거 기억해줘")
+    }
+
+    @Test
     fun describeModes() {
         // 기본 모드(= 심플 모드)
         assertCommand(VoiceCommand.SOUND_OFF, "기본 모드")

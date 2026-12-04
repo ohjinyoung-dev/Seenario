@@ -21,6 +21,9 @@ package com.buzzerbeater.seenario.voice
  *   "자세한 사용법", "사용법 자세히" 등은 USAGE_DETAILED이고, USAGE보다 먼저 검사한다
  *   ("사용법 자세히 말해줘"가 자세히 묘사로 가지 않게).
  *   "설명"만으로는 USAGE가 아니다("이거 설명해줘"는 사진 질문). "어떻게 써"도 물건 질문일 수 있어 넣지 않는다.
+ * - "기억 지워줘", "기억을 모두 삭제해줘", "기억 없애줘"는 FORGET_MEMORIES다(사용법·절전 다음, 다른 명령보다 먼저).
+ *   "기억"과 지우는 말("지워", "삭제해", "없애")이 가까이(사이에 4글자 이하) 있어야 한다.
+ *   "기억 지우면 어떻게 돼?"처럼 지우는 말의 다른 꼴("지우면", "삭제하면")이나 물음표가 있으면 명령이 아니다.
  * - 어느 규칙에도 맞지 않으면 UNKNOWN이고, 이 말은 에이전트에 대화로 보낸다.
  */
 object CommandParser {
@@ -57,6 +60,7 @@ object CommandParser {
                 VoiceCommand.POWER_SAVE_ON
             }
         }
+        if (FORGET_MEMORIES.containsMatchIn(normalized) && '?' !in normalized) return VoiceCommand.FORGET_MEMORIES
         if (BASIC_MODE_COMMANDS.any { it.matches(normalized) }) return VoiceCommand.SOUND_OFF
         return rules.firstOrNull { (_, keywords) -> keywords.any { normalized.contains(it) } }
             ?.first
@@ -71,6 +75,9 @@ object CommandParser {
         Regex("""(소리)?(좀)?조용히(좀)?(해|해줘|해주세요|해줄래|하자)?[.!~]*"""),
         Regex("""(소리)?(좀)?기본으로(돌아가|돌아가줘|돌아가자|돌려|돌려줘|바꿔|바꿔줘|바꿔주세요|가|가줘|가자|해|해줘)?[.!~]*"""),
     )
+
+    /** "기억" 뒤 4글자 안에 지우라는 말이 오는 문장(공백을 지운 뒤). */
+    private val FORGET_MEMORIES = Regex("""기억.{0,4}(지워|삭제해|없애)""")
 
     private val USAGE_DETAILED_KEYWORDS = listOf(
         "자세한사용법", "사용법자세히", "사용법자세하게", "자세한도움말", "도움말자세히", "도움말자세하게",

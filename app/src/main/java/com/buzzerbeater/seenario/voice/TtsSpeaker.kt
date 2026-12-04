@@ -38,6 +38,10 @@ class TtsSpeaker(
     /** 대기 중인 문장이 TalkBack에 양보하는 문장인지. */
     private var pendingYields = false
 
+    /** 대기 중인 문장 / 지금 읽는 문장을 끝까지 읽었을 때 부를 함수(끊기거나 실패하면 부르지 않음). */
+    private var pendingOnDone: (() -> Unit)? = null
+    private var currentOnDone: (() -> Unit)? = null
+
     /** 지금 읽는 문장이 TalkBack에 양보하는 문장인지와 읽기 시작한 시각. */
     private var currentYields = false
     private var currentStartedAt = 0L
@@ -57,8 +61,9 @@ class TtsSpeaker(
     /**
      * [text]를 읽는다. [yieldToTalkBack]이면 읽는 도중 TalkBack이 말을 시작할 때 씨나리오가 멈춘다
      * (읽기 시작 직후 [TalkBackPriority.GRACE_MS] 안은 제외).
+     * [onDone]은 끝까지 읽었을 때만 메인 스레드에서 부른다. 새 문장, [stop], 에러로 끊기면 부르지 않는다.
      */
-    fun speak(text: String, yieldToTalkBack: Boolean = false) {
+    fun speak(text: String, yieldToTalkBack: Boolean = false, onDone: (() -> Unit)? = null) {
         if (failed) {
             Log.w(TAG, "TTS 사용 불가, 말하지 못함: $text")
             return
@@ -67,11 +72,13 @@ class TtsSpeaker(
         // 이전 문장은 바로 끊는다. 끊긴 문장의 종료 콜백이 상태를 바꾸지 않도록 id를 먼저 지운다.
         if (ready && currentUtteranceId != null) {
             currentUtteranceId = null
+            currentOnDone = null
             tts.stop()
         }
         pending.clear()
         pending.addLast(text)
         pendingYields = yieldToTalkBack
+        pendingOnDone = onDone
         waitStartedAt = SystemClock.uptimeMillis()
         interruptedTalkBack = false
         mainHandler.removeCallbacks(flushPendingRunnable)
@@ -80,8 +87,10 @@ class TtsSpeaker(
 
     fun stop() {
         pending.clear()
+        pendingOnDone = null
         mainHandler.removeCallbacks(flushPendingRunnable)
         currentUtteranceId = null
+        currentOnDone = null
         if (ready) tts.stop()
         setSpeaking(false)
     }
@@ -111,7 +120,9 @@ class TtsSpeaker(
         if (waited >= TALKBACK_POLL_MS) Log.d(TAG, "TalkBack이 말을 마칠 때까지 ${waited}ms 기다림")
         val text = pending.removeLast()
         pending.clear()
-        speakNow(text, pendingYields)
+        val onDone = pendingOnDone
+        pendingOnDone = null
+        speakNow(text, pendingYields, onDone)
     }
 
     /**
@@ -136,6 +147,7 @@ class TtsSpeaker(
             Log.e(TAG, "TTS 초기화 실패: $status")
             failed = true
             pending.clear()
+            pendingOnDone = null
             setSpeaking(false)
             return
         }
@@ -148,24 +160,30 @@ class TtsSpeaker(
         flushPending()
     }
 
-    private fun speakNow(text: String, yieldToTalkBack: Boolean) {
+    private fun speakNow(text: String, yieldToTalkBack: Boolean, onDone: (() -> Unit)?) {
         val id = "seenario-${++utteranceSeq}"
         currentUtteranceId = id
+        currentOnDone = onDone
         currentYields = yieldToTalkBack
         currentStartedAt = SystemClock.uptimeMillis()
         val result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
         if (result != TextToSpeech.SUCCESS) {
             Log.e(TAG, "TTS speak 실패: $result")
             currentUtteranceId = null
+            currentOnDone = null
             setSpeaking(false)
         }
     }
 
-    private fun onUtteranceFinished(utteranceId: String?) {
+    /** [completed]는 끝까지 읽었는지(onDone). 끊기거나 에러면 false라서 [currentOnDone]을 부르지 않는다. */
+    private fun onUtteranceFinished(utteranceId: String?, completed: Boolean) {
         mainHandler.post {
             if (utteranceId != null && utteranceId == currentUtteranceId) {
+                val onDone = currentOnDone
                 currentUtteranceId = null
+                currentOnDone = null
                 setSpeaking(false)
+                if (completed) onDone?.invoke()
             }
         }
     }
@@ -179,14 +197,15 @@ class TtsSpeaker(
     private val progressListener = object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String?) = Unit
 
-        override fun onDone(utteranceId: String?) = onUtteranceFinished(utteranceId)
+        override fun onDone(utteranceId: String?) = onUtteranceFinished(utteranceId, completed = true)
 
         @Deprecated("Deprecated in Java")
-        override fun onError(utteranceId: String?) = onUtteranceFinished(utteranceId)
+        override fun onError(utteranceId: String?) = onUtteranceFinished(utteranceId, completed = false)
 
-        override fun onError(utteranceId: String?, errorCode: Int) = onUtteranceFinished(utteranceId)
+        override fun onError(utteranceId: String?, errorCode: Int) = onUtteranceFinished(utteranceId, completed = false)
 
-        override fun onStop(utteranceId: String?, interrupted: Boolean) = onUtteranceFinished(utteranceId)
+        override fun onStop(utteranceId: String?, interrupted: Boolean) =
+            onUtteranceFinished(utteranceId, completed = false)
     }
 
     private companion object {
