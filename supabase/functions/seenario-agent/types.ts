@@ -34,7 +34,29 @@ export type AgentResponse = {
   actions: AgentAction[];
   /** speech가 사용자에게 묻는 말로 끝나면 true(앱이 TTS 뒤 한 번 더 들을 수 있게). 선택 필드라 예전 앱은 무시한다. */
   expects_reply?: boolean;
+  /** describe만. 이 사진을 엽서로 공유해도 되면 true. 판단을 못 받았으면 photo_issue와 함께 뺀다. */
+  photo_ok?: boolean;
+  /** describe만. photo_ok가 false일 때만 보내는 이유 코드. */
+  photo_issue?: PhotoIssue;
 };
+
+/** 공유하면 안 되는 사진의 이유. 여러 개면 이 순서에서 앞의 것 하나만 쓴다. */
+export const PHOTO_ISSUES = ["face", "personal_info", "private_place", "blurry"] as const;
+export type PhotoIssue = typeof PHOTO_ISSUES[number];
+const PHOTO_ISSUE_SET = new Set<string>(PHOTO_ISSUES);
+
+/**
+ * Gemini가 돌려준 photo_ok/photo_issue를 응답 필드로 바꾼다.
+ * - true면 { photo_ok: true }
+ * - false이고 이유 코드가 목록에 있으면 { photo_ok: false, photo_issue }
+ * - 그 밖(필드 없음, 타입이 다름, false인데 이유가 없거나 모르는 값)은 판단 못 함으로 보고 빈 객체(두 필드 모두 뺌)
+ */
+export function photoCheckFields(photoOk: unknown, photoIssue: unknown): Pick<AgentResponse, "photo_ok" | "photo_issue"> {
+  if (photoOk === true) return { photo_ok: true };
+  if (photoOk !== false) return {};
+  const issue = typeof photoIssue === "string" ? photoIssue.trim().toLowerCase() : "";
+  return PHOTO_ISSUE_SET.has(issue) ? { photo_ok: false, photo_issue: issue as PhotoIssue } : {};
+}
 
 /** 요청 하나를 처리하는 데 필요한 것. */
 export type AgentContext = {

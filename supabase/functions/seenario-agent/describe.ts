@@ -1,5 +1,6 @@
 // describe: 반복 없이 고정 순서로 처리한다. 사진 → Gemini 1번 → 묘사(+소리 모드면 태그로 곡 고르기 → play_sound).
 // detail이 brief(기본 모드)면 묘사를 1~2문장으로 짧게 한다.
+// 같은 호출에서 이 사진을 엽서로 공유해도 되는지(photo_ok, photo_issue)도 판단한다. 모든 모드에서 한다.
 // 개인화 메모리:
 // - 묘사와 같은 호출에서 장면 요약(scene_summary)을 받아, 방문 기억(visit)으로 백그라운드 저장한다(30분 안 비슷한 방문은 건너뜀).
 // - full이고 바로 앞에서 묻지 않았고 시간이 넉넉하면, 장면 요약과 비슷한 지난 기억을 찾아 "기억을 잇는 질문" 1문장을 묘사 뒤에 붙인다.
@@ -24,7 +25,16 @@ import {
 } from "./memory.ts";
 import { briefDescribeInstruction, describeInstruction, memoryQuestionPrompt, systemPrompt } from "./prompts.ts";
 import { logPick, playAction } from "./sound_tools.ts";
-import { type AgentAction, type AgentContext, AgentError, type AgentResponse, EXISTING_SOUNDS, remainingMs } from "./types.ts";
+import {
+  type AgentAction,
+  type AgentContext,
+  AgentError,
+  type AgentResponse,
+  EXISTING_SOUNDS,
+  PHOTO_ISSUES,
+  photoCheckFields,
+  remainingMs,
+} from "./types.ts";
 
 /** 질문 단계를 시작하려면 남아 있어야 하는 시간. */
 const QUESTION_MIN_MS = 4_000;
@@ -38,12 +48,15 @@ const SCENE_PROPERTIES = {
   scene_summary: { type: "STRING" },
   place_type: { type: "STRING" },
   mood: { type: "STRING" },
+  // 엽서 공유용 사진 검사. photo_issue는 photo_ok가 false일 때만.
+  photo_ok: { type: "BOOLEAN" },
+  photo_issue: { type: "STRING", enum: [...PHOTO_ISSUES] },
 };
 
 const SPEECH_ONLY_SCHEMA = {
   type: "OBJECT",
   properties: { speech: { type: "STRING" }, ...SCENE_PROPERTIES },
-  required: ["speech", "scene_summary"],
+  required: ["speech", "scene_summary", "photo_ok"],
 };
 
 const WITH_SOUND_SCHEMA = {
@@ -54,7 +67,7 @@ const WITH_SOUND_SCHEMA = {
     existing_sounds: { type: "ARRAY", items: { type: "STRING", enum: [...EXISTING_SOUNDS] } },
     ...SCENE_PROPERTIES,
   },
-  required: ["speech", "tags", "existing_sounds", "scene_summary"],
+  required: ["speech", "tags", "existing_sounds", "scene_summary", "photo_ok"],
 };
 
 const QUESTION_SCHEMA = {
@@ -99,7 +112,10 @@ export async function describe(ctx: AgentContext): Promise<AgentResponse> {
     console.error("describe empty response", result.model, text.slice(0, 200));
     throw new AgentError(502, "empty_response");
   }
-  console.log(`describe ok model=${result.model} detail=${request.detail}`);
+  // JSON을 못 받았으면(parsed 없음) 판단도 못 받은 것이므로 두 필드를 모두 뺀다.
+  const photo = photoCheckFields(parsed?.photo_ok, parsed?.photo_issue);
+  const photoLog = photo.photo_ok === undefined ? "unknown" : photo.photo_ok ? "ok" : photo.photo_issue;
+  console.log(`describe ok model=${result.model} detail=${request.detail} photo=${photoLog}`);
 
   const scene: SceneInfo = {
     summary: str(parsed?.scene_summary) || description,
@@ -117,7 +133,7 @@ export async function describe(ctx: AgentContext): Promise<AgentResponse> {
   const actions: AgentAction[] = [];
   if (pick?.sound) actions.push(playAction(pick.sound));
   const speech = question ? `${description} ${question}` : description;
-  return { speech, display: speech, actions, expects_reply: endsWithQuestion(speech) };
+  return { speech, display: speech, actions, expects_reply: endsWithQuestion(speech), ...photo };
 }
 
 /** 방문을 기억하고, 조건이 맞으면 기억을 잇는 질문을 만든다. 질문을 만들지 않으면 빈 문자열. 절대 throw하지 않는다. */

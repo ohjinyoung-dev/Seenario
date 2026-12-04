@@ -52,7 +52,7 @@ export function describeInstruction(soundOn: boolean): string {
   const base = "지금 사진에 담긴 공간의 분위기를 3~4문장으로 묘사해 줘. " +
     "빛, 색감, 공간의 크기, 사물의 배치, 계절감이나 시간대처럼 분위기를 만드는 요소를 중심으로. " +
     "speech에 묘사 문장을 넣어.\n\n" +
-    "추가로, 이 장소를 기억해 두기 위한 값도 골라 줘.\n" + SCENE_FIELDS_GUIDE;
+    "추가로, 이 장소를 기억해 두기 위한 값도 골라 줘.\n" + SCENE_FIELDS_GUIDE + "\n\n" + PHOTO_CHECK_GUIDE;
   if (!soundOn) return base;
   return base + `
 
@@ -66,7 +66,7 @@ export function briefDescribeInstruction(soundOn: boolean): string {
     "어떤 장소인지와 눈에 띄는 주요 사물 위주로, 꾸밈말 없이 바로 말해. " +
     "발밑의 장애물처럼 안전에 중요한 것이 보이면 그것을 먼저 말해. " +
     "speech에 그 문장을 넣어.\n\n" +
-    "추가로, 이 장소를 기억해 두기 위한 값도 골라 줘.\n" + SCENE_FIELDS_GUIDE;
+    "추가로, 이 장소를 기억해 두기 위한 값도 골라 줘.\n" + SCENE_FIELDS_GUIDE + "\n\n" + PHOTO_CHECK_GUIDE;
   if (!soundOn) return base;
   return base + `
 
@@ -129,6 +129,21 @@ export function speechInstruction(soundOn: boolean): string {
 export const SCENE_FIELDS_GUIDE = `- scene_summary: 이 장소를 나중에 떠올릴 수 있게 한 문장으로 요약(예: "창가에 햇살이 드는 조용한 카페"). 사람의 외모나 개인을 알아볼 수 있는 정보는 넣지 마.
 - place_type: 장소 종류 한 단어(예: cafe, park, home, street, restaurant, library, station, beach, forest, store, office).
 - mood: 분위기 한 단어(예: 차분함, 활기참, 아늑함, 쓸쓸함).`;
+
+// ---------------------------------------------------------------------------
+// 엽서 공유용 사진 검사
+// ---------------------------------------------------------------------------
+
+/** describe에서 묘사와 함께 판단하는 "이 사진을 다른 사람에게 공유해도 되는가". 사용자는 사진을 볼 수 없다. */
+export const PHOTO_CHECK_GUIDE = `마지막으로, 사용자가 이 사진을 묘사와 함께 엽서처럼 다른 사람에게 보낼 수 있어. 사용자는 사진을 직접 볼 수 없으니 네가 대신 공유해도 되는 사진인지 판단해 줘.
+- photo_ok: 공유해도 되면 true. 아래 중 하나라도 해당하면 false.
+- photo_issue: photo_ok가 false일 때만 넣어. 이유가 여러 개면 아래 순서에서 가장 앞에 있는 것 하나만.
+  1. face: 누구인지 알아볼 수 있는 사람 얼굴(셀카, 거울이나 유리에 비친 얼굴, 아이 포함). 뒷모습이나 멀리 작게 보여 얼굴을 알아볼 수 없는 사람은 해당하지 않아.
+  2. personal_info: 읽을 수 있는 개인정보(신분증, 카드, 서류, 택배 송장, 휴대폰이나 모니터 화면 속 메시지 등).
+  3. private_place: 화장실, 탈의실, 진료실 같은 사적인 장소.
+  4. blurry: 흔들리거나 너무 어둡거나 흐려서 무엇인지 알아보기 어려운 사진.
+- 애매하면 false로 해. 안전한 쪽을 택해.
+- 이 판단은 묘사(speech)에는 말하지 마.`;
 
 /** speech: 기억을 쓰고 저장하는 규칙. 기억 도구(remember, update_profile)는 항상 있다. */
 export function memoryInstruction(memoryBlock: string): string {
