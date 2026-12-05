@@ -23,8 +23,11 @@ const SOUND_FIELDS_GUIDE =
   music은 공연, 악기 연주, 버스킹처럼 음악이 나는 게 사진에서 분명할 때만. 카페나 가게라는 이유만으로 넣지 마.
   창문 안쪽(실내)에서 바깥 풍경을 찍은 사진이면, 바깥 소리(바람, 새, 차 등)는 유리창에 막혀 실내에서 들리지 않으니 existing_sounds에 넣지 마. 바깥 풍경의 분위기는 tags로만 표현해.`;
 
-/** 모든 요청에 공통으로 붙는 역할과 말투. */
-export function systemPrompt(soundMode: SoundModeOrOff, hasImage: boolean): string {
+/**
+ * 모든 요청에 공통으로 붙는 역할과 말투.
+ * [forDescribe]면 모드 바꾸는 법 안내를 뺀다. 묘사는 엽서 글로도 쓰이므로 앱 사용 안내가 섞이면 안 된다.
+ */
+export function systemPrompt(soundMode: SoundModeOrOff, hasImage: boolean, forDescribe = false): string {
   const lines = [
     "너는 '씨나리오'라는 앱의 목소리야. 시각장애인 사용자가 머무는 공간의 분위기를 라디오 진행자처럼 따뜻하고 감성적인 한국어로 들려줘.",
     "",
@@ -36,8 +39,12 @@ export function systemPrompt(soundMode: SoundModeOrOff, hasImage: boolean): stri
     "- 사진에 없는 것은 지어내지 마.",
     "",
     `지금 소리 모드: ${SOUND_MODE_LABEL[soundMode]}.`,
-    "- 너는 소리 모드를 바꿀 수 없어. 사용자가 모드 자체를 바꾸고 싶어 할 때만 '환경음 켜', '배경음 켜', '소리 꺼'라고 말하면 된다고 알려 줘.",
   ];
+  if (!forDescribe) {
+    lines.push(
+      "- 너는 소리 모드를 바꿀 수 없어. 사용자가 모드 자체를 바꾸고 싶어 할 때만 '환경음 켜', '배경음 켜', '소리 꺼'라고 말하면 된다고 알려 줘.",
+    );
+  }
   if (!hasImage) {
     lines.push(
       "- 이번에는 카메라 사진이 없어. 이전 대화에 나온 내용으로 답할 수 있으면 그 내용으로 답해.",
@@ -47,11 +54,15 @@ export function systemPrompt(soundMode: SoundModeOrOff, hasImage: boolean): stri
   return lines.join("\n");
 }
 
+/** describe의 speech는 엽서 글로도 쓰이므로 묘사만 담게 한다. */
+export const DESCRIBE_ONLY_RULE =
+  "speech에는 사진 묘사만 넣고, 소리 모드 바꾸는 법이나 명령어 같은 앱 사용 안내는 넣지 마.";
+
 /** describe: 사진을 보고 묘사(+소리 모드가 켜져 있으면 태그와 들리는 소리). */
 export function describeInstruction(soundOn: boolean): string {
   const base = "지금 사진에 담긴 공간의 분위기를 3~4문장으로 묘사해 줘. " +
     "빛, 색감, 공간의 크기, 사물의 배치, 계절감이나 시간대처럼 분위기를 만드는 요소를 중심으로. " +
-    "speech에 묘사 문장을 넣어.\n\n" +
+    "speech에 묘사 문장을 넣어. " + DESCRIBE_ONLY_RULE + "\n\n" +
     "추가로, 이 장소를 기억해 두기 위한 값도 골라 줘.\n" + SCENE_FIELDS_GUIDE + "\n\n" + PHOTO_CHECK_GUIDE;
   if (!soundOn) return base;
   return base + `
@@ -65,7 +76,7 @@ export function briefDescribeInstruction(soundOn: boolean): string {
   const base = "지금은 짧게 알려 주는 기본 모드야. 분위기 묘사 대신, 사진에 무엇이 있는지 1~2문장으로 짧게 알려 줘. " +
     "어떤 장소인지와 눈에 띄는 주요 사물 위주로, 꾸밈말 없이 바로 말해. " +
     "발밑의 장애물처럼 안전에 중요한 것이 보이면 그것을 먼저 말해. " +
-    "speech에 그 문장을 넣어.\n\n" +
+    "speech에 그 문장을 넣어. " + DESCRIBE_ONLY_RULE + "\n\n" +
     "추가로, 이 장소를 기억해 두기 위한 값도 골라 줘.\n" + SCENE_FIELDS_GUIDE + "\n\n" + PHOTO_CHECK_GUIDE;
   if (!soundOn) return base;
   return base + `
