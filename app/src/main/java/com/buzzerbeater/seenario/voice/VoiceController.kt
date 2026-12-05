@@ -408,7 +408,7 @@ class VoiceController(
 
         /** 대답 듣기 알림음 길이와 크기(0~100), 알림음을 내고 듣기 시작할 때까지의 시간. */
         const val CUE_DURATION_MS = 150
-        const val CUE_VOLUME = 80
+        const val CUE_VOLUME = 100
         const val CUE_TO_LISTEN_MS = 250L
 
         /** 시작 안내에 덧붙일 말을 기다리는 최대 시간. */
