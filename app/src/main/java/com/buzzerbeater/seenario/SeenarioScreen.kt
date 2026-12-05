@@ -148,6 +148,9 @@ private const val LONG_PRESS_VIBRATION_MS = 150L
 /** 가로로 밀어 소리 모드를 바꿀 때 진동 길이(길게 누르기보다 짧게). */
 private const val SWIPE_VIBRATION_MS = 60L
 
+/** 듣기 직전 알림(알림음과 함께)의 진동 길이(길게 누르기와 가로 밀기 사이). */
+private const val LISTEN_VIBRATION_MS = 100L
+
 /** 손가락이 이 안에서만 움직이면 탭이나 길게 누르기로 본다(손 떨림 허용, 손끝 너비 정도). */
 private val TAP_TOLERANCE = 32.dp
 
@@ -657,6 +660,12 @@ class SeenarioController(
     override fun onListeningStarted() {
         momentAtListen = Session.lastMoment
     }
+
+    /**
+     * 듣기 직전 알림(화면 탭, 이어폰 버튼, 질문 뒤 대답 듣기). 알림음과 같은 순간에 진동한다.
+     * 시작 안내의 "알림이 오면"이 이 알림음과 진동이다.
+     */
+    override fun onListenCue() = vibrate(LISTEN_VIBRATION_MS)
 
     override fun onShareRequested(textOnly: Boolean) {
         // 듣기를 시작한 순간의 묘사를 보낸다(그 사이 도착한 새 묘사가 아니라).
