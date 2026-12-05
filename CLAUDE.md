@@ -59,7 +59,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
    - 디버그 빌드에서는 Logcat `SEENARIO_AGENT`에 사진 포함 여부와 크기(KB)만 남긴다.
 6. 응답의 `speech`는 TTS로 낭독(상태 "말하는 중"), `display`는 화면 아래쪽에 큰 글씨로 표시 → 끝나면 "대기 중". `actions`(play_sound/stop_sound)는 `sound/SoundPlayer`가 실행한다(아래 Architecture의 `sound/` 설명).
    - `expects_reply`가 true면 다 읽은 뒤 짧은 알림음(`ToneGenerator`)을 내고 0.25초 뒤 한 번 듣는다(응답마다). 읽는 도중 끊기면(탭, 새 안내, TalkBack 양보, 앱 벗어남) 듣지 않고, 아무 말이 없으면 조용히 대기 중으로 돌아간다.
-   - 처리 중 다시 요청: "지금 살펴보는 중이에요" 안내 후 무시.
+   - 생각하는 중에 에이전트로 갈 말(묘사·질문·자세히/간단하게 묘사·길게 누르기)이 오면 앞 요청을 취소하고, 답하지 못한 앞 말을 대화 기록(history)에 사용자 말로만 넣은 뒤 새 말을 보낸다. 에이전트가 두 말을 함께 보고 한 번만 답한다. 앞 응답과 늦게 온 대신 묘사 결과는 버린다. 휴대폰 명령은 원래대로 바로 처리한다(앞 요청은 그대로).
    - 실패: "주변을 살펴보지 못했어요. 다시 시도해 주세요." 안내. 전체 대기 시간은 20초를 넘지 않는다.
    - describe가 에러로 바로 실패하면 남은 시간 안에서 기존 `describe-scene`(`DescribeTrigger.request()` → 최신 프레임 → Gemini)으로 대신 묘사한다. 20초 시간 초과면 대신 묘사 없이 바로 실패 안내.
    - 음성 인식을 못 쓰는 기기: 탭하면 듣지 않고 바로 묘사를 요청한다.
