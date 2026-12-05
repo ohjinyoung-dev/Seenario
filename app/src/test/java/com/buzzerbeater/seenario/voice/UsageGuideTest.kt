@@ -19,6 +19,9 @@ class UsageGuideTest {
         assertTrue(talkBack.contains("두 번 탭") && talkBack.contains("궁금한 걸") && talkBack.contains("'사용법'"))
         // TalkBack은 처음에 화면 가운데를 골라야 두 번 탭이 듣기 버튼에 간다.
         assertTrue(talkBack.contains("먼저 화면 가운데를 한 번 탭해 주세요."))
+        // 마이크가 켜졌다는 알림(진동) 뒤에 말하라고 알린다.
+        assertTrue(plain.contains("화면을 누르고 알림이 오면 '묘사해줘'"))
+        assertTrue(talkBack.contains("두 번 탭하고 알림이 오면 '묘사해줘'"))
     }
 
     @Test

@@ -19,12 +19,13 @@ object UsageGuide {
      * TalkBack에서 두 번 탭은 포커스가 있는 항목을 누르므로, 처음에 화면 가운데를 한 번 탭해 고르게 한다
      * (사용법을 말로 불렀다면 이미 할 줄 아는 것이라 사용법에는 넣지 않는다).
      * 익숙한 사용자([familiar], [GuideFamiliarity])에게는 앱을 켤 때마다 듣지 않도록 첫 문장만 읽는다.
+     * "알림이 오면": 마이크가 켜질 때 오는 진동(과 기기의 음성 인식 소리) 뒤에 말하라는 뜻. 처음 사용자 안내에만 넣는다.
      */
     fun greeting(talkBack: Boolean, familiar: Boolean = false): String = when {
         familiar -> GREETING_READY
         talkBack -> "$GREETING_READY 먼저 화면 가운데를 한 번 탭해 주세요. " +
-            "그다음 두 번 탭하고 '묘사해줘'라고 하거나, 주변에 대해 궁금한 걸 말해 보세요. $FIRST_TIME"
-        else -> "$GREETING_READY 화면을 누르고 '묘사해줘'라고 하거나, 주변에 대해 궁금한 걸 말해 보세요. $FIRST_TIME"
+            "그다음 두 번 탭하고 알림이 오면 '묘사해줘'라고 하거나, 주변에 대해 궁금한 걸 말해 보세요. $FIRST_TIME"
+        else -> "$GREETING_READY 화면을 누르고 알림이 오면 '묘사해줘'라고 하거나, 주변에 대해 궁금한 걸 말해 보세요. $FIRST_TIME"
     }
 
     /**
