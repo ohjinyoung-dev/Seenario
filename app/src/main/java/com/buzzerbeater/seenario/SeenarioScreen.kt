@@ -90,6 +90,7 @@ import com.buzzerbeater.seenario.agent.AgentRequest
 import com.buzzerbeater.seenario.agent.AgentResponse
 import com.buzzerbeater.seenario.agent.ConversationHistory
 import com.buzzerbeater.seenario.agent.Detail
+import com.buzzerbeater.seenario.agent.HistoryItem
 import com.buzzerbeater.seenario.agent.InputType
 import com.buzzerbeater.seenario.agent.SoundMode
 import com.buzzerbeater.seenario.camera.CameraStreamScreen
@@ -389,6 +390,12 @@ class SeenarioController(
 
     /** describe-scene으로 대신 묘사하는 중이면 그 요청의 입력(대화 기록용). */
     private var fallbackInput: String? = null
+
+    /** 지금 생각하는 중인 에이전트 요청. 생각하는 중에 새 말이 오면 취소한다. */
+    private var agentJob: Job? = null
+
+    /** 생각하는 중인 요청의 사용자 말. 새 말로 취소되면 대화 기록에 넣는다. */
+    private var pendingInput: String? = null
     private var fallbackWatchdog: Job? = null
     private var requestingPermissions = false
     private var permanentlyDenied = false
@@ -744,10 +751,7 @@ class SeenarioController(
      * 모드를 바꿨으면 모드 안내와 "살펴볼게요"를 한 번에 읽는다(따로 읽으면 뒤 말이 앞 말을 끊는다).
      */
     override fun onDescribeWithDetailRequested(detailed: Boolean, heard: String?) {
-        if (thinking) {
-            voice.speak(MSG_BUSY)
-            return
-        }
+        // 생각하는 중이면 askAgent가 앞 요청을 취소하고 앞 말을 대화 기록에 넣어 함께 보낸다.
         val switched = if (detailed) Session.brief else !Session.brief
         if (switched) changeSoundMode(SoundMode.OFF, emotional = detailed, announce = false)
         askAgent(
@@ -887,27 +891,31 @@ class SeenarioController(
         }
     }
 
-    /** 사용자 입력을 에이전트로 보낸다. 처리 중이면 안내만 하고 무시한다. */
+    /**
+     * 사용자 입력을 에이전트로 보낸다.
+     * 생각하는 중이면 앞 요청을 취소하고, 답하지 못한 앞 말을 대화 기록에 넣은 뒤 새 말을 보낸다.
+     * 에이전트가 두 말을 함께 보고 한 번만 답한다(고쳐 말했으면 새 말 위주로, 덧붙였으면 둘 다).
+     */
     private fun askAgent(type: InputType, input: String, lookingSpeech: String = MSG_LOOKING) {
-        if (thinking) {
-            voice.speak(MSG_BUSY)
-            return
-        }
         if (type == InputType.DESCRIBE) {
             refreshPermissions()
             if (Manifest.permission.CAMERA in missingPermissions) {
                 requestPermissions()
                 return
             }
+        }
+        if (thinking) interruptThinking()
+        if (type == InputType.DESCRIBE) {
             show(TEXT_LOOKING, speech = lookingSpeech)
         } else {
             show(TEXT_THINKING, speech = MSG_THINKING)
         }
         thinking = true
+        pendingInput = input
         val seq = soundActions.nextRequest()
         // 사진 받기, 에이전트, 대신 묘사를 합쳐 전체 대기 시간이 AGENT_TIMEOUT_MS를 넘지 않게 한다.
         val startMs = SystemClock.elapsedRealtime()
-        activity.lifecycleScope.launch {
+        agentJob = activity.lifecycleScope.launch {
             // 최신 카메라 사진(긴 변 768px JPEG). 절전 모드에서는 이때 새로 만든다(최대 1초).
             // 카메라 준비 전이거나 권한이 없으면 null이라 사진 없이 보낸다.
             // describe에 사진이 없으면 서버가 400 image_required를 주고, 아래에서 describe-scene으로 대신 묘사한다.
@@ -963,13 +971,28 @@ class SeenarioController(
         }
     }
 
+    /**
+     * 생각하는 중에 새 말이 왔을 때. 앞 요청(에이전트 또는 대신 묘사)을 취소하고, 앞 말을 사용자 말로만 대화 기록에 넣는다.
+     * 앞 요청의 응답은 늦게 와도 버린다. 대신 묘사는 카메라 쪽 요청을 되돌릴 수 없지만, [fallbackInput]이 없어서 결과가 무시된다.
+     */
+    private fun interruptThinking() {
+        val previous = pendingInput
+        Log.d(AGENT_TAG, "생각하는 중에 새 요청 → 앞 요청 취소, 앞 말을 대화 기록에 넣음")
+        agentJob?.cancel()
+        agentJob = null
+        finishFallback()
+        if (previous != null) Session.history.add(HistoryItem.ROLE_USER, previous)
+    }
+
     private fun failAgent() {
         thinking = false
+        pendingInput = null
         show(MSG_ERROR, isResponse = true)
     }
 
     private fun onAgentResponse(input: String, response: AgentResponse, requestMode: SoundMode, seq: Int) {
         thinking = false
+        pendingInput = null
         val willPlay = runSoundActions(response.actions, requestMode, seq)
         Session.history.addExchange(input, response.speech)
         lastAnswer = response.speech
@@ -1043,6 +1066,7 @@ class SeenarioController(
 
     private fun finishFallback() {
         thinking = false
+        pendingInput = null
         fallbackInput = null
         fallbackWatchdog?.cancel()
         fallbackWatchdog = null
@@ -1176,7 +1200,6 @@ class SeenarioController(
         const val DESCRIBE_INPUT = "묘사해줘"
         const val MSG_MEMORIES_CLEARED = "기억을 모두 지웠어요."
         const val MSG_MEMORIES_CLEAR_FAILED = "기억을 지우지 못했어요. 다시 시도해 주세요."
-        const val MSG_BUSY = "지금 살펴보는 중이에요"
         const val MSG_ERROR = "주변을 살펴보지 못했어요. 다시 시도해 주세요."
         const val MSG_NOTHING_TO_REPEAT = "아직 들려드린 묘사가 없어요. '묘사해줘'라고 말해 주세요."
         const val MSG_DENIED_RETRY = "권한이 있어야 씨나리오를 쓸 수 있어요. 화면을 누르면 다시 물어볼게요."
