@@ -3,8 +3,6 @@ package com.buzzerbeater.seenario.voice
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Handler
@@ -85,7 +83,7 @@ class VoiceController(
     private val mainHandler = Handler(Looper.getMainLooper())
 
     /** 듣기 직전에 내는 짧은 알림음(진동과 함께). 처음 쓸 때 만든다. */
-    private var cueTone: ToneGenerator? = null
+    private var cueTone: CueTone? = null
     private val listenAfterCueRunnable = Runnable { startReplyListening() }
 
     /** 탭(또는 이어폰 버튼) 뒤 알림을 주고 마이크를 켜기를 기다리는 중인지. */
@@ -232,8 +230,8 @@ class VoiceController(
     private fun playCue() {
         listener.onListenCue()
         try {
-            val tone = cueTone ?: ToneGenerator(AudioManager.STREAM_MUSIC, CUE_VOLUME).also { cueTone = it }
-            tone.startTone(ToneGenerator.TONE_PROP_BEEP, CUE_DURATION_MS)
+            val tone = cueTone ?: CueTone().also { cueTone = it }
+            tone.play()
         } catch (e: RuntimeException) {
             // 알림음을 낼 수 없는 기기에서도 듣기는 한다.
             Log.w(TAG, "알림음 재생 실패", e)
@@ -410,9 +408,7 @@ class VoiceController(
         const val GREETING_NO_SPEECH = "화면을 누르면 주변을 묘사해 드려요."
         const val MSG_LISTEN_FAILED = "잘 듣지 못했어요. 다시 눌러 말해 주세요."
 
-        /** 대답 듣기 알림음 길이와 크기(0~100), 알림음을 내고 듣기 시작할 때까지의 시간. */
-        const val CUE_DURATION_MS = 150
-        const val CUE_VOLUME = 100
+        /** 알림음을 내고 듣기 시작할 때까지의 시간. 알림음 소리는 [CueTone]. */
         const val CUE_TO_LISTEN_MS = 250L
 
         /** 시작 안내에 덧붙일 말을 기다리는 최대 시간. */
