@@ -355,7 +355,10 @@ class VoiceController(
                     val event = IntentCompat.getParcelableExtra(
                         mediaButtonIntent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java,
                     ) ?: return false
-                    if (event.keyCode !in TRIGGER_KEYS) return false
+                    if (event.keyCode !in TRIGGER_KEYS) {
+                        if (event.action == KeyEvent.ACTION_DOWN) Log.d(TAG, "받지 않는 미디어 버튼 ${event.keyCode}")
+                        return false
+                    }
                     if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                         Log.d(TAG, "미디어 버튼 ${event.keyCode}")
                         onTriggerPressed()
@@ -371,6 +374,7 @@ class VoiceController(
             )
             isActive = true
         }
+        MediaButtonClaim.claim()
     }
 
     private fun releaseMediaSession() {
@@ -414,9 +418,15 @@ class VoiceController(
         /** 시작 안내에 덧붙일 말을 기다리는 최대 시간. */
         const val GREETING_EXTRA_WAIT_MS = 1_000L
 
+        /**
+         * 이어폰 한 번 누르기로 오는 키. 블루투스 이어폰(갤럭시 버즈 등)은 재생 상태를 보고
+         * PLAY_PAUSE 대신 PLAY(일시정지 상태일 때)나 PAUSE를 보내므로 둘 다 받는다.
+         */
         val TRIGGER_KEYS = setOf(
             KeyEvent.KEYCODE_HEADSETHOOK,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_PLAY,
+            KeyEvent.KEYCODE_MEDIA_PAUSE,
         )
 
         /** 화면 회전 등으로 Activity가 다시 만들어져도 안내 멘트는 프로세스당 한 번만. */
