@@ -85,7 +85,7 @@ export async function describe(ctx: AgentContext): Promise<AgentResponse> {
   const soundOn = request.sound_mode !== "off";
 
   const body = {
-    systemInstruction: { parts: [{ text: systemPrompt(request.sound_mode, true) }] },
+    systemInstruction: { parts: [{ text: systemPrompt(request.sound_mode, true, true) }] },
     contents: [{
       role: "user",
       parts: [
