@@ -148,7 +148,7 @@ private const val LONG_PRESS_VIBRATION_MS = 150L
 /** 가로로 밀어 소리 모드를 바꿀 때 진동 길이(길게 누르기보다 짧게). */
 private const val SWIPE_VIBRATION_MS = 60L
 
-/** 마이크가 켜져 듣기 시작할 때 진동 길이(길게 누르기와 가로 밀기 사이). */
+/** 듣기 직전 알림(알림음과 함께)의 진동 길이(길게 누르기와 가로 밀기 사이). */
 private const val LISTEN_VIBRATION_MS = 100L
 
 /** 손가락이 이 안에서만 움직이면 탭이나 길게 누르기로 본다(손 떨림 허용, 손끝 너비 정도). */
@@ -657,14 +657,15 @@ class SeenarioController(
      * 안내를 다 읽은 뒤 공유 창을 연다(공유 창이나 받는 앱이 앱을 가리면 읽던 안내가 끊기므로).
      * 생각하는 중이어도 이미 받은 마지막 묘사는 보낼 수 있다.
      */
-    /**
-     * 듣기를 시작할 때(화면 탭, 이어폰 버튼, 질문 뒤 대답 듣기). 마이크가 켜졌다고 진동으로 알린다
-     * (기기의 음성 인식 소리는 기기마다 나기도 하고 안 나기도 해서). 시작 안내의 "알림이 오면"이 이 진동이다.
-     */
     override fun onListeningStarted() {
         momentAtListen = Session.lastMoment
-        vibrate(LISTEN_VIBRATION_MS)
     }
+
+    /**
+     * 듣기 직전 알림(화면 탭, 이어폰 버튼, 질문 뒤 대답 듣기). 알림음과 같은 순간에 진동한다.
+     * 시작 안내의 "알림이 오면"이 이 알림음과 진동이다.
+     */
+    override fun onListenCue() = vibrate(LISTEN_VIBRATION_MS)
 
     override fun onShareRequested(textOnly: Boolean) {
         // 듣기를 시작한 순간의 묘사를 보낸다(그 사이 도착한 새 묘사가 아니라).

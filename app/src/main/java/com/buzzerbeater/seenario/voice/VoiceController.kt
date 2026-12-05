@@ -84,9 +84,13 @@ class VoiceController(
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    /** 대답을 기다리며 다시 들을 때 듣기 직전에 내는 짧은 알림음. 처음 쓸 때 만든다. */
+    /** 듣기 직전에 내는 짧은 알림음(진동과 함께). 처음 쓸 때 만든다. */
     private var cueTone: ToneGenerator? = null
     private val listenAfterCueRunnable = Runnable { startReplyListening() }
+
+    /** 탭(또는 이어폰 버튼) 뒤 알림을 주고 마이크를 켜기를 기다리는 중인지. */
+    private var tapListenPending = false
+    private val tapListenRunnable = Runnable { startTapListening() }
 
     private val permissionLauncher = activity.registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -110,6 +114,7 @@ class VoiceController(
 
     override fun onStop(owner: LifecycleOwner) {
         mainHandler.removeCallbacks(listenAfterCueRunnable)
+        cancelTapListen()
         speech.destroy()
         tts.stop()
         releaseMediaSession()
@@ -118,6 +123,7 @@ class VoiceController(
 
     override fun onDestroy(owner: LifecycleOwner) {
         mainHandler.removeCallbacks(listenAfterCueRunnable)
+        cancelTapListen()
         cueTone?.release()
         cueTone = null
         speech.destroy()
@@ -126,7 +132,9 @@ class VoiceController(
     }
 
     /**
-     * 화면 탭과 헤드셋 버튼이 여기로 온다. 한 번 듣기를 시작한다.
+     * 화면 탭과 헤드셋 버튼이 여기로 온다. 알림(알림음 + 진동)을 주고 [CUE_TO_LISTEN_MS] 뒤에 한 번 듣는다
+     * (질문 뒤 대답 듣기와 같은 방식. 알림음이 인식에 섞이지 않게 끝난 뒤 마이크를 켠다).
+     * 말하는 중에 누르면 말을 바로 끊는다. 알림 뒤 듣기를 기다리는 중에 또 누르면 무시한다.
      * 음성 인식을 못 쓰는 기기에서는 대신 바로 묘사를 요청한다.
      */
     fun onTriggerPressed() {
@@ -143,13 +151,33 @@ class VoiceController(
             }
             return
         }
-        // 알림음 뒤 듣기를 기다리던 중이면 그 듣기는 취소하고 지금 듣는다.
+        if (speech.isListening || tapListenPending) return
+        // 질문 뒤 대답 듣기를 기다리던 중이면 그 듣기는 취소하고 탭 듣기로 바꾼다.
         mainHandler.removeCallbacks(listenAfterCueRunnable)
-        if (speech.isListening) return
-        // 말하는 중에 누르면 말을 끊고 바로 듣는다.
+        // 말하는 중에 누르면 말을 끊는다.
+        if (tts.isSpeaking) tts.stop()
+        Log.d(TAG, "탭 → 알림 뒤 듣기")
+        playCue()
+        tapListenPending = true
+        mainHandler.postDelayed(tapListenRunnable, CUE_TO_LISTEN_MS)
+    }
+
+    /**
+     * 탭 알림 뒤 마이크를 켠다. 기다리는 사이 새 안내가 시작됐어도 사용자가 누른 것이므로 끊고 듣는다
+     * (예: 생각하는 중에 눌렀는데 그 사이 답이 도착함).
+     */
+    private fun startTapListening() {
+        tapListenPending = false
+        if (!speechAvailable || !hasPermission() || speech.isListening) return
+        if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         if (tts.isSpeaking) tts.stop()
         Log.d(TAG, "듣기 시작")
         startListening()
+    }
+
+    private fun cancelTapListen() {
+        tapListenPending = false
+        mainHandler.removeCallbacks(tapListenRunnable)
     }
 
     private fun startListening() {
@@ -200,7 +228,9 @@ class VoiceController(
         speechAvailable && hasPermission() && !speech.isListening && !tts.isSpeaking &&
             activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
+    /** 듣기 직전 알림: 짧은 알림음과 진동([VoiceCommandListener.onListenCue])을 같은 순간에 준다. */
     private fun playCue() {
+        listener.onListenCue()
         try {
             val tone = cueTone ?: ToneGenerator(AudioManager.STREAM_MUSIC, CUE_VOLUME).also { cueTone = it }
             tone.startTone(ToneGenerator.TONE_PROP_BEEP, CUE_DURATION_MS)
