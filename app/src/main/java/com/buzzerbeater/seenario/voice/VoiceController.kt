@@ -149,8 +149,15 @@ class VoiceController(
         // 말하는 중에 누르면 말을 끊고 바로 듣는다.
         if (tts.isSpeaking) tts.stop()
         Log.d(TAG, "듣기 시작")
+        startListening()
+    }
+
+    private fun startListening() {
         speech.listenOnce()
-        if (speech.isListening) updateStatus(VoiceStatus.LISTENING)
+        if (speech.isListening) {
+            updateStatus(VoiceStatus.LISTENING)
+            listener.onListeningStarted()
+        }
     }
 
     /**
@@ -186,8 +193,7 @@ class VoiceController(
 
     private fun startReplyListening() {
         if (!canListenForReply()) return
-        speech.listenOnce()
-        if (speech.isListening) updateStatus(VoiceStatus.LISTENING)
+        startListening()
     }
 
     private fun canListenForReply(): Boolean =

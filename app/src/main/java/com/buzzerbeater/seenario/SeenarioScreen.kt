@@ -369,6 +369,21 @@ class SeenarioController(
     /** "다시"라고 하면 읽어 줄 마지막 답변. */
     private var lastAnswer: String? = null
 
+    /**
+     * 듣기를 시작한 순간의 마지막 묘사. "보내줘"는 이 순간을 보낸다.
+     * 누르고 말하는 사이에 새 묘사가 도착해도 사용자가 누를 때 들은 묘사가 나가게 하기 위해서다.
+     */
+    private var momentAtListen: Moment? = null
+
+    /**
+     * 공유 안내를 읽고 공유 창을 열 때까지 true. 이 사이에 도착한 응답은 TTS로 읽지 않는다
+     * (안내가 끊기면 공유 창이 열리지 않으므로). 화면 글과 대화 기록에는 그대로 남긴다.
+     */
+    private var sharePending = false
+
+    /** 공유 요청 번호. 이전 공유의 정리가 새 공유의 [sharePending]을 풀지 않게 한다. */
+    private var shareSeq = 0
+
     /** describe-scene으로 대신 묘사하는 중이면 그 요청의 입력(대화 기록용). */
     private var fallbackInput: String? = null
     private var fallbackWatchdog: Job? = null
@@ -639,22 +654,53 @@ class SeenarioController(
      * 안내를 다 읽은 뒤 공유 창을 연다(공유 창이나 받는 앱이 앱을 가리면 읽던 안내가 끊기므로).
      * 생각하는 중이어도 이미 받은 마지막 묘사는 보낼 수 있다.
      */
+    override fun onListeningStarted() {
+        momentAtListen = Session.lastMoment
+    }
+
     override fun onShareRequested(textOnly: Boolean) {
-        val moment = Session.lastMoment
+        // 듣기를 시작한 순간의 묘사를 보낸다(그 사이 도착한 새 묘사가 아니라).
+        val moment = momentAtListen
         val outcome = SharePolicy.decide(moment, textOnly)
-        Log.d(SHARE_TAG, "share textOnly=$textOnly → ${outcome.send ?: "보내지 않음"} (photo_ok=${moment?.photoOk}, issue=${moment?.photoIssue})")
+        Log.d(
+            SHARE_TAG,
+            "share textOnly=$textOnly → ${outcome.send ?: "보내지 않음"} (photo_ok=${moment?.photoOk}, issue=${moment?.photoIssue}, " +
+                "latest=${moment === Session.lastMoment})",
+        )
         val kind = outcome.send
         if (kind == null || moment == null) {
             voice.speak(outcome.message)
             return
         }
         val photo = if (kind == PostcardKind.PHOTO) moment.jpeg else null
+        val seq = ++shareSeq
+        sharePending = true
+        var opening = false
         voice.speakThen(outcome.message) {
-            if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@speakThen
+            opening = true
+            if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                endSharePending(seq)
+                return@speakThen
+            }
             activity.lifecycleScope.launch {
-                if (!postcards.share(activity, moment.text, photo)) voice.speak(SharePolicy.MSG_FAILED)
+                try {
+                    if (!postcards.share(activity, moment.text, photo)) voice.speak(SharePolicy.MSG_FAILED)
+                } finally {
+                    endSharePending(seq)
+                }
             }
         }
+        // 안내가 끝까지 읽히지 않고 끊기면(화면 탭, 새 안내, 앱 벗어남) 공유 창을 열지 않으므로 바로 푼다.
+        activity.lifecycleScope.launch {
+            withTimeoutOrNull(SPEECH_WAIT_MS) {
+                snapshotFlow { voice.uiState.status }.first { it != VoiceStatus.SPEAKING }
+            }
+            if (!opening) endSharePending(seq)
+        }
+    }
+
+    private fun endSharePending(seq: Int) {
+        if (seq == shareSeq) sharePending = false
     }
 
     override fun onForgetMemoriesRequested() {
@@ -910,7 +956,7 @@ class SeenarioController(
 
     private fun failAgent() {
         thinking = false
-        show(MSG_ERROR)
+        show(MSG_ERROR, isResponse = true)
     }
 
     private fun onAgentResponse(input: String, response: AgentResponse, requestMode: SoundMode, seq: Int) {
@@ -922,7 +968,7 @@ class SeenarioController(
         val speech = if (willPlay && !soundNoticeDone) "${response.speech} $MSG_SOUND_SAFETY" else response.speech
         // 질문으로 끝난 답이면 다 읽은 뒤 알림음을 내고 대답을 한 번 듣는다.
         if (response.expectsReply) Log.d(AGENT_TAG, "expects_reply → 읽은 뒤 대답 듣기")
-        show(response.display, speech = speech, listenAfter = response.expectsReply)
+        show(response.display, speech = speech, listenAfter = response.expectsReply, isResponse = true)
     }
 
     /**
@@ -977,13 +1023,13 @@ class SeenarioController(
         // 대신 묘사는 사진 검사 결과가 없어서 "보내줘"면 글 엽서로 보낸다.
         Session.lastMoment = Moment(text = description, jpeg = null, photoOk = null, photoIssue = null)
         lastAnswer = description
-        show(description)
+        show(description, isResponse = true)
     }
 
     fun onDescribeFailed() {
         if (fallbackInput == null) return
         finishFallback()
-        show(MSG_ERROR)
+        show(MSG_ERROR, isResponse = true)
     }
 
     private fun finishFallback() {
@@ -996,10 +1042,23 @@ class SeenarioController(
     /**
      * [yieldToTalkBack]이면 읽는 도중 TalkBack이 말을 시작할 때 씨나리오가 멈춘다(사용법).
      * [listenAfter]면 끝까지 읽은 뒤 알림음을 내고 한 번 듣는다(expects_reply).
+     * [isResponse](에이전트·대신 묘사의 결과)는 공유 안내 중이면([sharePending]) 읽지 않고 화면에만 띄운다.
      */
-    private fun show(text: String, speech: String = text, yieldToTalkBack: Boolean = false, listenAfter: Boolean = false) {
+    private fun show(
+        text: String,
+        speech: String = text,
+        yieldToTalkBack: Boolean = false,
+        listenAfter: Boolean = false,
+        isResponse: Boolean = false,
+    ) {
         shownText = text
         showingUsage = false
+        if (isResponse && sharePending) {
+            // 공유 안내를 끊지 않도록 TTS로 읽지 않는다. TalkBack도 읽지 않게 liveRegion을 끈다("다시"로 들을 수 있다).
+            Log.d(SHARE_TAG, "공유 안내 중에 도착한 응답 → 읽지 않고 화면에만 표시")
+            resultNarrated = true
+            return
+        }
         if (activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             voice.speak(speech, yieldToTalkBack, listenAfter)
         }
