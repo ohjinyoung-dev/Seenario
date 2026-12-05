@@ -3,6 +3,7 @@
 // - 첫 라운드 전에 프로필과 사용자 말과 비슷한 기억을 찾아 system 프롬프트에 넣는다(실패하면 기억 없이 진행).
 
 import { callGemini, extractText, responseParts } from "../_shared/gemini.ts";
+import { buildContents, type Content, recallQuery } from "./conversation.ts";
 import type { SoundMode } from "../_shared/sound_pick.ts";
 import { endsWithQuestion, findMemories, formatMemoriesForPrompt, loadProfile, withTimeout } from "./memory.ts";
 import { MEMORY_TOOL_DECLARATIONS, MEMORY_TOOL_NAMES, runMemoryTool } from "./memory_tools.ts";
@@ -17,7 +18,6 @@ const MIN_ROUND_MS = 1_500;
 /** 프로필 읽기와 비슷한 기억 찾기에 쓰는 최대 시간. */
 const MEMORY_LOOKUP_MS = 1_500;
 
-type Content = { role: "user" | "model"; parts: unknown[] };
 type FunctionCall = { id?: string; name: string; args?: Record<string, unknown> };
 
 export async function converse(ctx: AgentContext): Promise<AgentResponse> {
@@ -25,13 +25,9 @@ export async function converse(ctx: AgentContext): Promise<AgentResponse> {
   const hasImage = !!request.image;
   const soundOn = request.sound_mode !== "off";
 
-  const contents: Content[] = request.history.map((h) => ({
-    role: h.role === "agent" ? "model" : "user",
-    parts: [{ text: h.text }],
-  }));
-  const userParts: unknown[] = [{ text: request.input }];
-  if (hasImage) userParts.push({ inline_data: { mime_type: "image/jpeg", data: request.image } });
-  contents.push({ role: "user", parts: userParts });
+  // 답하지 못한 앞 말(생각하는 중에 새 말로 취소된 요청)은 지금 말과 한 차례로 묶는다(conversation.ts).
+  const imageParts = hasImage ? [{ inline_data: { mime_type: "image/jpeg", data: request.image } }] : [];
+  const contents: Content[] = buildContents(request.history, request.input, imageParts);
 
   const memoryBlock = await recallForSpeech(ctx);
   const system = systemPrompt(request.sound_mode, hasImage) + "\n\n" + speechInstruction(soundOn) + "\n\n" +
@@ -100,7 +96,12 @@ async function recallForSpeech(ctx: AgentContext): Promise<string> {
   if (deadlineMs <= 0) return "";
   const [profile, hits] = await Promise.all([
     withTimeout(loadProfile(ctx), deadlineMs, ""),
-    withTimeout(findMemories(ctx, ctx.request.input, { deadlineMs, count: 3 }), deadlineMs, []),
+    // 답하지 못한 앞 말까지 함께 찾는다(앞 말이 경험 이야기일 수 있음).
+    withTimeout(
+      findMemories(ctx, recallQuery(ctx.request.history, ctx.request.input), { deadlineMs, count: 3 }),
+      deadlineMs,
+      [],
+    ),
   ]);
   console.log(`speech memory hits=${hits.length} profile=${profile ? "yes" : "no"}`);
   return formatMemoriesForPrompt(profile, hits, new Date());

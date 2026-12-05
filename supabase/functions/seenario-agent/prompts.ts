@@ -1,6 +1,7 @@
 // seenario-agent 프롬프트.
 
 import { SOUND_TAG_KEYS, SOUND_TAGS } from "../_shared/sound_tags.ts";
+import { FIRST_LABEL, NEXT_LABEL } from "./conversation.ts";
 import type { SoundModeOrOff } from "./types.ts";
 
 export const MAX_TAGS = 6;
@@ -113,12 +114,25 @@ const UTTERANCE_GUIDE = `사용자 말 읽는 법:
   - "처음 오셨어요"라고 단정하지 마. 너는 앱으로 묘사한 곳만 알고, 그 전의 일은 몰라.
 - "질문하신 거예요?"처럼 질문인지 되묻지 마. 음성으로만 쓰는 사용자에게는 다시 말하는 것이 번거로워.`;
 
+/**
+ * speech: 사용자가 답을 기다리는 중에 이어서 말한 경우(앱이 앞 요청을 취소하고 두 말을 함께 보냄).
+ * 연달아 온 사용자 말은 conversation.ts가 "먼저 한 말:", "이어서 한 말:"로 묶어 한 차례로 보낸다.
+ */
+export const FOLLOW_UP_GUIDE = `이어서 한 말:
+- 사용자 말이 "${FIRST_LABEL}", "${NEXT_LABEL}"로 나뉘어 있으면, 네가 답하기 전에 사용자가 이어서 말한 거야. 두 말을 함께 보고 한 번에 답해.
+- 이어서 한 말이 먼저 한 말을 고치거나 취소하면(예: "아니 왼쪽", "그거 말고") 이어서 한 말을 따라.
+- 덧붙인 말이면 두 말에 모두 답해. 먼저 한 말을 빼먹지 마. 이때는 4문장까지 써도 돼.
+- 먼저 한 말이 "묘사해줘"처럼 주변을 살펴 달라는 요청이었으면, 이어서 한 말에 답하면서 사진으로 주변도 짧게 알려 줘. 이어서 한 말이 주변과 관계없는 이야기면 묘사는 생략해도 돼.
+- 앞 말에 바로 답하지 못했다거나 늦어서 미안하다는 말은 하지 마. 이름표("${FIRST_LABEL}" 등)도 소리 내어 말하지 마.`;
+
 /** speech: 사용자 말에 답할 때 추가 지시. */
 export function speechInstruction(soundOn: boolean): string {
   const lines = [
     "사용자의 말에 1~3문장으로 짧게 답해. 주변 모습을 묻는다면 사진을 보고 답해.",
     "",
     UTTERANCE_GUIDE,
+    "",
+    FOLLOW_UP_GUIDE,
   ];
   if (soundOn) {
     lines.push(
