@@ -5,6 +5,7 @@
 //   과부하(503/500/504)·응답 없음(slow)·시간 초과(timeout) → 모델 전체(모든 키) 10분. 모델 자체가 바쁜 것이라 키를 바꿔도 같다.
 //   한도 초과(429) → 그 키×모델만 Google이 알려 준 시간까지(하루 한도면 태평양 자정까지).
 //   키 오류(401/402 결제·크레딧/403/잘못된 키) → 그 키의 모든 모델 1시간.
+//   모든 키×모델이 건너뛰는 중이면 일시적인 이유(과부하·응답 없음·시간 초과)로 건너뛰던 것은 평소처럼 다시 부른다.
 // - 사용량은 태평양 시간 날짜(Google 하루 한도 기준)의 하루치만 둔다. 성공한 요청만 센다.
 //   키는 모델마다 오늘 요청 수가 가장 적은 것부터 쓴다(같으면 무작위).
 // - 기록은 테이블 public.gemini_model_status에 두어 모든 함수 인스턴스가 함께 본다(인스턴스 메모리는 캐시로만 쓴다).
@@ -136,11 +137,22 @@ export function ruleSlot(rule: SkipRule, keyName: string, model: string): { keyN
 }
 
 /** 이 키×모델이 언제까지 건너뛰는 중인지(모델 전체·키 전체 기록도 함께 본다). 건너뛰지 않으면 null. */
-function skipOf(status: Status, keyName: string, model: string, now: number): SkipEntry | null {
+/** 다시 불러도 금방 나아질 수 있는(일시적인) 건너뛰기 이유. 한도 초과·키 오류는 다시 불러도 실패한다. */
+const TRANSIENT_REASONS: ReadonlySet<SkipReason> = new Set(["overloaded", "slow", "timeout"]);
+
+function skipOf(
+  status: Status,
+  keyName: string,
+  model: string,
+  now: number,
+  ignoreTransient = false,
+): SkipEntry | null {
   let worst: SkipEntry | null = null;
   for (const id of [slotId(keyName, model), slotId(ALL, model), slotId(keyName, ALL)]) {
     const e = status.skips.get(id);
-    if (e && e.until > now && (!worst || e.until > worst.until)) worst = e;
+    if (!e || e.until <= now) continue;
+    if (ignoreTransient && TRANSIENT_REASONS.has(e.reason)) continue;
+    if (!worst || e.until > worst.until) worst = e;
   }
   return worst;
 }
@@ -148,7 +160,9 @@ function skipOf(status: Status, keyName: string, model: string, now: number): Sk
 /**
  * 부를 순서. 모델은 [preferModel]을 맨 앞에 두고 원래 순서대로, 키는 모델마다 오늘 덜 쓴 것부터(같으면 무작위).
  * 건너뛰는 중인 키×모델은 빼고, 쓸 키가 없는 모델도 뺀다.
- * 모두 건너뛰는 중이면 가장 먼저 풀리는 키×모델 하나만 부른다.
+ * 모두 건너뛰는 중이면 과부하·응답 없음·시간 초과로 건너뛰던 것은 다시 평소처럼 부른다
+ * (Google이 잠깐 느렸던 한 번 때문에 10분 동안 모델 하나로만 버티지 않도록). 한도 초과·키 오류는 계속 뺀다.
+ * 그래도 없으면 가장 먼저 풀리는 키×모델 하나만 부른다.
  */
 export function planAttempts(
   models: readonly string[],
@@ -161,27 +175,38 @@ export function planAttempts(
   const ordered = preferModel && models.includes(preferModel)
     ? [preferModel, ...models.filter((m) => m !== preferModel)]
     : [...models];
-  const plan: ModelPlan[] = [];
   const skipped: { key: string; model: string; reason: SkipReason; leftSec: number }[] = [];
   let soonest: { key: string; model: string; until: number } | null = null;
+  const tie = new Map<string, number>(); // 두 번 만들어도 같은 순서가 되도록 무작위 값은 한 번만 뽑는다.
 
-  for (const model of ordered) {
-    const ready: { key: string; used: number; tie: number }[] = [];
-    for (const key of keyNames) {
-      const skip = skipOf(status, key, model, now);
-      if (skip) {
-        skipped.push({ key, model, reason: skip.reason, leftSec: Math.round((skip.until - now) / 1000) });
-        if (!soonest || skip.until < soonest.until) soonest = { key, model, until: skip.until };
-      } else {
-        ready.push({ key, used: status.usage.get(slotId(key, model)) ?? 0, tie: random() });
+  const build = (ignoreTransient: boolean): ModelPlan[] => {
+    const plan: ModelPlan[] = [];
+    for (const model of ordered) {
+      const ready: { key: string; used: number; tie: number }[] = [];
+      for (const key of keyNames) {
+        const skip = skipOf(status, key, model, now, ignoreTransient);
+        if (skip) {
+          if (!ignoreTransient) {
+            skipped.push({ key, model, reason: skip.reason, leftSec: Math.round((skip.until - now) / 1000) });
+            if (!soonest || skip.until < soonest.until) soonest = { key, model, until: skip.until };
+          }
+          continue;
+        }
+        const id = slotId(key, model);
+        if (!tie.has(id)) tie.set(id, random());
+        ready.push({ key, used: status.usage.get(id) ?? 0, tie: tie.get(id)! });
       }
+      if (ready.length === 0) continue;
+      ready.sort((a, b) => a.used - b.used || a.tie - b.tie);
+      plan.push({ model, keys: ready.map((r) => r.key) });
     }
-    if (ready.length === 0) continue;
-    ready.sort((a, b) => a.used - b.used || a.tie - b.tie);
-    plan.push({ model, keys: ready.map((r) => r.key) });
-  }
+    return plan;
+  };
 
-  if (plan.length === 0 && soonest) plan.push({ model: soonest.model, keys: [soonest.key] });
+  let plan = build(false);
+  if (plan.length === 0) plan = build(true);
+  const last = soonest as { key: string; model: string; until: number } | null;
+  if (plan.length === 0 && last) plan.push({ model: last.model, keys: [last.key] });
   return { plan, skipped };
 }
 
