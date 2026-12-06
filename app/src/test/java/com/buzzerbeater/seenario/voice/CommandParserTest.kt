@@ -1,6 +1,8 @@
 package com.buzzerbeater.seenario.voice
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CommandParserTest {
@@ -26,6 +28,19 @@ class CommandParserTest {
         assertCommand(VoiceCommand.UNKNOWN, "사진 보내도 돼")
         assertCommand(VoiceCommand.UNKNOWN, "보내면 누가 받아")
         assertCommand(VoiceCommand.DESCRIBE, "이 풍경 보내기 전에 묘사해줘")
+    }
+
+    @Test
+    fun kakaoShare() {
+        // 카톡으로 보내 달라는 말도 공유 명령이고, 글만 보내기도 함께 알아듣는다.
+        assertCommand(VoiceCommand.SHARE, "카톡으로 보내줘")
+        assertCommand(VoiceCommand.SHARE, "카카오톡으로 공유해줘")
+        assertCommand(VoiceCommand.SHARE_TEXT_ONLY, "카톡으로 글만 보내줘")
+        assertTrue(CommandParser.isKakaoShare("카톡으로 보내줘"))
+        assertTrue(CommandParser.isKakaoShare("카카오톡으로 공유해 주세요"))
+        assertTrue(CommandParser.isKakaoShare("까톡으로 보내줘"))
+        assertFalse(CommandParser.isKakaoShare("보내줘"))
+        assertFalse(CommandParser.isKakaoShare(null))
     }
 
     @Test

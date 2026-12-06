@@ -53,4 +53,16 @@ class SharePolicyTest {
         assertEquals(expected, SharePolicy.decide(moment(jpeg = null, ok = null), false))
         assertEquals(expected, SharePolicy.decide(moment(jpeg = null, ok = true), false))
     }
+
+    @Test
+    fun `카톡으로 보내줘는 같은 규칙에 안내 끝만 카카오톡 친구 고르기로 바뀐다`() {
+        val photo = SharePolicy.decide(moment(), false, kakao = true)
+        assertEquals(PostcardKind.PHOTO, photo.send)
+        assertEquals("이 순간을 엽서로 보낼게요. 카카오톡에서 보낼 친구를 골라 주세요.", photo.message)
+        assertTrue(SharePolicy.decide(moment(), true, kakao = true).message.endsWith("카카오톡에서 보낼 친구를 골라 주세요."))
+        assertTrue(SharePolicy.decide(moment(ok = null), false, kakao = true).message.endsWith("카카오톡에서 보낼 친구를 골라 주세요."))
+        // 보내지 않는 경우(사진 검사에 걸림, 묘사 없음)는 카톡이어도 안내가 같다.
+        assertEquals(SharePolicy.decide(moment(ok = false, issue = "face"), false), SharePolicy.decide(moment(ok = false, issue = "face"), false, kakao = true))
+        assertEquals(SharePolicy.decide(null, false), SharePolicy.decide(null, false, kakao = true))
+    }
 }

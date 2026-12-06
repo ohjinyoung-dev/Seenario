@@ -27,6 +27,7 @@ package com.buzzerbeater.seenario.voice
  * - "보내줘", "공유해줘"처럼 "보내/공유해" + "줘/줘요/주세요/줄래"로 끝나는 말은 SHARE다("기억 지워줘" 다음, 다른 명령보다 먼저.
  *   "이 풍경 엄마한테 보내줘"가 DESCRIBE로 가지 않게). "사진 보내도 돼"처럼 끝이 다르면 명령이 아니다.
  *   "글만", "사진 없이", "사진 빼고", "텍스트만", "묘사만"이 있으면 SHARE_TEXT_ONLY.
+ *   "카톡", "카카오"가 있으면 공유 창 없이 카카오톡으로 바로 보낸다([isKakaoShare]). 예: "카톡으로 보내줘", "카카오톡으로 글만 공유해줘".
  * - 어느 규칙에도 맞지 않으면 UNKNOWN이고, 이 말은 에이전트에 대화로 보낸다.
  */
 object CommandParser {
@@ -92,6 +93,15 @@ object CommandParser {
     /** "보내/공유해" + 부탁하는 끝("줘", "줘요", "주세요", "줄래")으로 끝나는 문장. */
     private val SHARE = Regex("""(보내|공유해)(줘|줘요|주세요|줄래)[.!~]*$""")
     private val SHARE_TEXT_ONLY_KEYWORDS = listOf("글만", "사진없이", "사진빼고", "텍스트만", "묘사만")
+
+    /** 카카오톡으로 보내 달라는 말. 인식기가 "까톡"으로 적을 때도 있다. */
+    private val KAKAO_KEYWORDS = listOf("카톡", "카카오", "까톡")
+
+    /** 공유 명령([VoiceCommand.SHARE], [VoiceCommand.SHARE_TEXT_ONLY])인 [text]가 카카오톡으로 보내 달라는 말이면 true. */
+    fun isKakaoShare(text: String?): Boolean {
+        val normalized = text?.filterNot { it.isWhitespace() }?.lowercase() ?: return false
+        return KAKAO_KEYWORDS.any { normalized.contains(it) }
+    }
 
     private val USAGE_DETAILED_KEYWORDS = listOf(
         "자세한사용법", "사용법자세히", "사용법자세하게", "자세한도움말", "도움말자세히", "도움말자세하게",
