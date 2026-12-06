@@ -3,6 +3,8 @@ package com.buzzerbeater.seenario.camera
 import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -29,6 +31,9 @@ class LatestFrameProvider(
     private val log: (String) -> Unit = { Log.d(TAG, it) },
 ) {
     private val frame = MutableStateFlow<CameraFrame?>(null)
+
+    /** 새 사진 흐름(지켜보기 모드용). 카메라가 새 사진을 만들 때마다 바뀌고, 카메라 화면이 사라지면 null. */
+    val frames: StateFlow<CameraFrame?> = frame.asStateFlow()
 
     /** 알림 순간 앞의 사진을 찾을 수 있게 최근 몇 장만 들고 있는다. */
     private val recent = ArrayDeque<CameraFrame>()

@@ -1,0 +1,212 @@
+package com.buzzerbeater.seenario.camera
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExecutorCoroutineDispatcher
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
+import kotlin.coroutines.CoroutineContext
+
+/**
+ * 지켜보기 모드의 휴대폰 안 변화 감지.
+ *
+ * [LatestFrameProvider.frames]의 새 사진(일반 모드는 1초마다)을 별도 스레드에서 기준 사진과 비교해,
+ * [WatchPolicy]가 보내라고 하면 [onChange](기준 사진, 지금 사진)를 부른다. 시작 뒤 5분이 지나면 [onExpired]를 부르고 스스로 멈춘다.
+ *
+ * - 기준 사진은 [markSent]로 바꾼다(앱이 서버로 보낸 사진). 그 전까지는 처음 들어온 흔들리지 않은 사진을 기준으로 삼는다.
+ * - [onChange]를 부른 뒤에도 앱이 [markSent]하지 않으면(바빠서 안 보냄) 기준 사진은 그대로이고, 8초 뒤 다시 비교한다.
+ * - [pause] 동안(앱이 듣기·생각·말하는 중)은 사진을 보지 않고 요청도 하지 않는다. 5분이 그때 지나면 [resume] 뒤에 [onExpired]를 부른다.
+ * - 절전 모드처럼 최근 사진이 1.5초보다 오래됐으면 2초마다 카메라에 사진 1장을 요청한다.
+ * - [comparerFactory]는 [start] 때 작업 스레드에서 부르고(모델 읽기), [stop] 때 닫는다. 만들지 못하면 로그를 남기고 [onExpired]로 끝낸다.
+ * - 콜백은 [callbackContext](기본 메인 스레드)에서 부른다. 사진은 메모리에서만 다룬다.
+ *
+ * 사용 예:
+ * ```
+ * val watch = WatchMonitor.withEmbedder(context, frames, onChange = { prev, cur -> ... }, onExpired = { ... })
+ * watch.start(); watch.markSent(firstFrame)
+ * ```
+ */
+class WatchMonitor(
+    private val frames: LatestFrameProvider,
+    private val comparerFactory: () -> SceneComparer,
+    private val onChange: (previous: CameraFrame, current: CameraFrame) -> Unit,
+    private val onExpired: () -> Unit,
+    private val threshold: Float = WatchPolicy.SIMILARITY_THRESHOLD,
+    private val now: () -> Long = SystemClock::elapsedRealtime,
+    private val log: (String) -> Unit = { Log.d(TAG, it) },
+    private val callbackContext: CoroutineContext = Dispatchers.Main.immediate,
+    /** 테스트용: 작업 스레드 대신 쓸 디스패처. null이면 지켜보기마다 스레드 1개를 만든다. */
+    private val workerDispatcher: CoroutineDispatcher? = null,
+    private val tickMs: Long = WatchPolicy.POWER_SAVE_REQUEST_MS,
+) {
+    private val lock = Any()
+    private var scope: CoroutineScope? = null
+    private var running = false
+    private var paused = false
+    private var startedAtMs = 0L
+    private var lastSentAtMs = 0L
+    private var base: CameraFrame? = null
+
+    val isRunning: Boolean get() = synchronized(lock) { running }
+
+    /** 지켜보기를 시작한다. 이미 하는 중이면 아무것도 하지 않는다. */
+    fun start() {
+        val ownDispatcher: ExecutorCoroutineDispatcher?
+        val newScope: CoroutineScope
+        synchronized(lock) {
+            if (running) return
+            running = true
+            paused = false
+            base = null
+            startedAtMs = now()
+            lastSentAtMs = startedAtMs
+            ownDispatcher = if (workerDispatcher == null) {
+                Executors.newSingleThreadExecutor { Thread(it, "SeenarioWatch") }.asCoroutineDispatcher()
+            } else {
+                null
+            }
+            newScope = CoroutineScope(SupervisorJob() + (workerDispatcher ?: ownDispatcher!!))
+            scope = newScope
+        }
+        ownDispatcher?.let { d -> newScope.coroutineContext[Job]!!.invokeOnCompletion { d.close() } }
+        log("지켜보기 시작")
+        newScope.launch { run(newScope) }
+    }
+
+    /** 지켜보기를 끝낸다(그만 봐, 뒤로가기, 앱 벗어남). 비교 모델도 닫는다. 콜백은 더 부르지 않는다. */
+    fun stop() {
+        val old = synchronized(lock) {
+            if (!running) return
+            running = false
+            base = null
+            scope.also { scope = null }
+        }
+        log("지켜보기 끝")
+        old?.coroutineContext?.get(Job)?.cancel()
+    }
+
+    /** 앱이 듣기·생각·말하는 동안 잠시 쉰다. */
+    fun pause() = synchronized(lock) { paused = true }
+
+    /** 쉬던 것을 이어서 본다. */
+    fun resume() = synchronized(lock) { paused = false }
+
+    /** 앱이 [frame]을 서버로 보냈다. 이제 이 사진이 기준이고, 다음 전송까지 8초를 센다. */
+    fun markSent(frame: CameraFrame) = synchronized(lock) {
+        base = frame
+        lastSentAtMs = now()
+    }
+
+    private suspend fun run(scope: CoroutineScope) {
+        val comparer = try {
+            comparerFactory()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            log("지켜보기 비교 모델을 만들지 못함: ${e.javaClass.simpleName}")
+            expire(scope)
+            return
+        }
+        try {
+            coroutineScope {
+                launch { frames.frames.filterNotNull().collect { onFrame(it, comparer, scope) } }
+                launch {
+                    while (true) {
+                        onTick(scope)
+                        delay(tickMs)
+                    }
+                }
+            }
+        } finally {
+            comparer.close()
+        }
+    }
+
+    private fun onFrame(frame: CameraFrame, comparer: SceneComparer, scope: CoroutineScope) {
+        val previous: CameraFrame
+        synchronized(lock) {
+            if (!running || paused || this.scope !== scope) return
+            when (WatchPolicy.step(frame, base != null, startedAtMs, lastSentAtMs, now())) {
+                WatchPolicy.Step.EXPIRED -> {
+                    expireLocked(scope)
+                    return
+                }
+                WatchPolicy.Step.SHAKY, WatchPolicy.Step.TOO_SOON -> return
+                WatchPolicy.Step.SET_BASE -> {
+                    base = frame
+                    log("지켜보기 기준 사진 정함")
+                    return
+                }
+                WatchPolicy.Step.COMPARE -> {
+                    val b = base!!
+                    if (frame === b || frame.timestampMs <= b.timestampMs) return
+                    previous = b
+                }
+            }
+        }
+        val similarity = try {
+            comparer.similarity(previous, frame)
+        } catch (e: Exception) {
+            log("지켜보기 비교 실패: ${e.javaClass.simpleName}")
+            return
+        }
+        val changed = WatchPolicy.isChanged(similarity, threshold)
+        log("지켜보기 유사도 %.3f(기준 %+.1fs)%s".format(similarity, (frame.timestampMs - previous.timestampMs) / 1000f, if (changed) " → 바뀜" else ""))
+        if (!changed) return
+        synchronized(lock) {
+            if (!running || paused || this.scope !== scope || base !== previous) return
+            lastSentAtMs = now()
+        }
+        scope.launch(callbackContext) { onChange(previous, frame) }
+    }
+
+    private fun onTick(scope: CoroutineScope) {
+        synchronized(lock) {
+            if (!running || paused || this.scope !== scope) return
+            if (WatchPolicy.isExpired(startedAtMs, now())) {
+                expireLocked(scope)
+                return
+            }
+        }
+        if (WatchPolicy.needsFrameRequest(frames.latest(), now())) frames.requester?.invoke()
+    }
+
+    private fun expire(scope: CoroutineScope) = synchronized(lock) { expireLocked(scope) }
+
+    /** [lock]을 잡은 채 부른다. 멈추고, 멈춘 뒤에도 불리도록 따로 [onExpired]를 부른다. */
+    private fun expireLocked(scope: CoroutineScope) {
+        if (!running || this.scope !== scope) return
+        running = false
+        base = null
+        this.scope = null
+        log("지켜보기 시간 끝")
+        scope.coroutineContext[Job]?.cancel()
+        CoroutineScope(callbackContext).launch { onExpired() }
+    }
+
+    companion object {
+        private const val TAG = "SEENARIO_CAMERA"
+
+        /** CNN 임베딩([SceneEmbedder])으로 비교하는 지켜보기. */
+        fun withEmbedder(
+            context: Context,
+            frames: LatestFrameProvider,
+            onChange: (previous: CameraFrame, current: CameraFrame) -> Unit,
+            onExpired: () -> Unit,
+        ): WatchMonitor {
+            val app = context.applicationContext
+            return WatchMonitor(frames, { SceneEmbedder(app) }, onChange, onExpired)
+        }
+    }
+}
