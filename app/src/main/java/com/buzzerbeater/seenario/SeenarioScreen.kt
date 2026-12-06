@@ -95,10 +95,12 @@ import com.buzzerbeater.seenario.agent.Detail
 import com.buzzerbeater.seenario.agent.HistoryItem
 import com.buzzerbeater.seenario.agent.InputType
 import com.buzzerbeater.seenario.agent.SoundMode
+import com.buzzerbeater.seenario.camera.CameraFrame
 import com.buzzerbeater.seenario.camera.CameraStreamScreen
 import com.buzzerbeater.seenario.camera.DescribeTrigger
 import com.buzzerbeater.seenario.camera.LatestFrameProvider
 import com.buzzerbeater.seenario.camera.SceneDescriber
+import com.buzzerbeater.seenario.camera.WatchMonitor
 import com.buzzerbeater.seenario.data.SupabaseProvider
 import com.buzzerbeater.seenario.data.UserSettings
 import com.buzzerbeater.seenario.power.PowerSavePolicy
@@ -170,6 +172,9 @@ private const val MAX_AMPLITUDE = 255
 /** 감성 모드(소리 없이 3~4문장 묘사)의 화면·TalkBack 이름. */
 private const val EMOTIONAL_MODE_LABEL = "감성 모드"
 
+/** 지켜보기 모드(장면이 달라질 때만 한 문장으로 알림)의 화면·TalkBack 이름. 가칭이라 이름은 [UsageGuide.WATCH_MODE_NAME]에서만 바꾼다. */
+private const val WATCH_MODE_LABEL = "${UsageGuide.WATCH_MODE_NAME} 모드"
+
 /** 화면 위쪽에 보여 주는 상태. 음성 상태([VoiceStatus])에 "생각하는 중"을 더했다. */
 enum class SeenarioStatus(val label: String) {
     IDLE("대기 중"),
@@ -193,6 +198,12 @@ private object Session {
      * false이고 OFF면 기본 모드(심플, 1~2문장)다. 저장하지 않으므로 앱을 다시 켜면 기본 모드다.
      */
     var emotional by mutableStateOf(false)
+
+    /**
+     * 지켜보기 모드인지(소리 모드는 off, 장면이 달라질 때만 한 문장으로 알림). [soundMode]가 OFF일 때만 true이고 [emotional]과 함께 true일 수 없다.
+     * 저장하지 않는다. 묘사는 기본 모드처럼 1~2문장([brief])이다.
+     */
+    var watching by mutableStateOf(false)
 
     /** 기본 모드(심플)인지. 이때만 묘사를 1~2문장(detail brief)으로 받는다. */
     val brief: Boolean get() = soundMode == SoundMode.OFF && !emotional
@@ -339,6 +350,9 @@ class SeenarioController(
     /** 지금 감성 모드인지. 화면 위쪽에 보여 준다. */
     val emotional: Boolean get() = Session.emotional
 
+    /** 지켜보기 모드인지. 상태 패널에 "지켜보기 모드"로 보여 준다. */
+    val watching: Boolean get() = Session.watching
+
     private val accessibilityManager = activity.getSystemService(AccessibilityManager::class.java)
 
     /**
@@ -410,6 +424,20 @@ class SeenarioController(
     /** 뒤로가기로 끄는 규칙(TalkBack + 버튼은 한 번, 그 밖은 3초 안에 두 번). */
     private val backExit = BackExit()
 
+    /**
+     * 지켜보기 모드의 휴대폰 안 장면 변화 감지(camera/, 팀원 담당). 바뀐 것 같으면 [onWatchChange],
+     * 5분이 지나면 [onWatchExpired]를 메인 스레드에서 부른다.
+     */
+    private val watchMonitor = WatchMonitor.withEmbedder(
+        activity,
+        frames,
+        onChange = { previous, current -> onWatchChange(previous, current) },
+        onExpired = { onWatchExpired() },
+    )
+
+    /** 진행 중인 지켜보기 요청(첫 장면 또는 변화 확인). 한 번에 하나만 보낸다. */
+    private var watchJob: Job? = null
+
     /** 끄는 중이면 true. 이때 오는 뒤로가기는 무시한다. */
     private var exiting = false
 
@@ -457,6 +485,12 @@ class SeenarioController(
                     // 탭·이어폰 버튼·말로 다른 일을 시작하면 뒤로가기 두 번째를 기다리지 않는다.
                     backExit.reset()
                 }
+                // 지켜보기: 듣기·생각·말하는 동안은 변화를 보지 않고, 대기 중이 되면 이어서 본다.
+                if (Session.watching) {
+                    if (it == SeenarioStatus.IDLE) watchMonitor.resume() else watchMonitor.pause()
+                }
+                // 사용자가 말하기 시작하면 늦게 올 변화 알림은 의미가 없으므로 보내던 요청을 버린다.
+                if (it == SeenarioStatus.LISTENING) cancelWatchRequest("듣기 시작")
             }
         }
     }
@@ -495,9 +529,12 @@ class SeenarioController(
         accessibilityManager?.removeTouchExplorationStateChangeListener(touchExplorationListener)
         cancelSoundRequest("앱이 화면에서 사라짐")
         player.stop(fade = false, reason = "앱이 화면에서 사라짐")
+        // 지켜보기는 앱을 벗어나면 끝내고 기본 모드로 돌아간다(돌아와도 다시 켜지 않음). 화면에 없으니 말하지 않는다.
+        endWatch("앱이 화면에서 사라짐", notice = null)
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
+        stopWatch("화면 없어짐")
         player.release()
         talkBackMonitor.release()
         if (exitFinished) {
@@ -521,8 +558,10 @@ class SeenarioController(
         Log.d(TAG, "뒤로가기 → $action (TalkBack ${if (talkBackOn) "켜짐" else "꺼짐"}, 한 번에 끄기=$singlePress)")
         voice.stopAll()
         cancelThinking()
+        // 지켜보기도 하던 일로 보고 끝낸다(기본 모드로). 안내는 아래 경고와 한 번에 읽는다.
+        val wasWatching = endWatch("뒤로가기", notice = null)
         when (action) {
-            BackExit.Action.WARN -> show(BackExit.MSG_WARN)
+            BackExit.Action.WARN -> show(if (wasWatching) "$MSG_WATCH_END_SHORT ${BackExit.MSG_WARN}" else BackExit.MSG_WARN)
             BackExit.Action.EXIT -> exitApp(announce = singlePress)
         }
     }
@@ -633,7 +672,7 @@ class SeenarioController(
     }
 
     /**
-     * 화면을 가로로 밀었을 때(방향 상관없음). 짧게 진동하고 다음 모드로 바꾼다(기본 → 감성 → 환경음 → 배경음 → 기본).
+     * 화면을 가로로 밀었을 때(방향 상관없음). 짧게 진동하고 다음 모드로 바꾼다(기본 → 감성 → 지켜보기 → 환경음 → 배경음 → 기본).
      * 말로 바꿀 때와 같은 [changeSoundMode]를 쓰되, 빠르게 여러 번 넘길 때 요청이 쌓이지 않도록
      * 소리 요청은 마지막 스와이프 뒤 [SoundModeSwipe.REQUEST_DELAY_MS]가 지나면 한 번만 보낸다.
      * 듣는 중에는 모드 안내가 마이크에 섞이므로 무시한다.
@@ -645,9 +684,19 @@ class SeenarioController(
         }
         backExit.reset()
         vibrate(SWIPE_VIBRATION_MS)
-        val next = SoundModeSwipe.next(SoundModeSwipe.Mode(Session.soundMode, Session.emotional))
-        Log.d(TAG, "스와이프 → ${next.soundMode.wire}${if (next.emotional) " (감성)" else ""}")
-        changeSoundMode(next.soundMode, emotional = next.emotional, soundRequestDelayMs = SoundModeSwipe.REQUEST_DELAY_MS)
+        val next = SoundModeSwipe.next(SoundModeSwipe.Mode(Session.soundMode, Session.emotional, Session.watching))
+        val extra = when {
+            next.emotional -> " (감성)"
+            next.watching -> " (지켜보기)"
+            else -> ""
+        }
+        Log.d(TAG, "스와이프 → ${next.soundMode.wire}$extra")
+        changeSoundMode(
+            next.soundMode,
+            emotional = next.emotional,
+            watching = next.watching,
+            soundRequestDelayMs = SoundModeSwipe.REQUEST_DELAY_MS,
+        )
     }
 
     /**
@@ -844,14 +893,28 @@ class SeenarioController(
     /** "감성 모드": 감성 모드(소리 없이 3~4문장 묘사)로 바꾼다. 묘사는 하지 않는다. */
     override fun onEmotionalModeRequested() = changeSoundMode(SoundMode.OFF, emotional = true)
 
+    /** "지켜봐줘": 지켜보기 모드로 바꾼다. 이미 지켜보는 중이면 안내만 다시 읽는다. */
+    override fun onWatchModeRequested() = changeSoundMode(SoundMode.OFF, watching = true)
+
+    /** "그만 봐": 지켜보기를 끝내고 기본 모드로 돌아간다. */
+    override fun onWatchStopRequested() {
+        if (!endWatch("그만 봐", notice = MSG_WATCH_END)) voice.speak(MSG_NOT_WATCHING)
+    }
+
     /**
      * "간단하게 묘사해줘"([detailed] = false) / "자세히 묘사해줘"(true). 필요하면 모드를 바꾸고 바로 묘사한다.
      * - 간단하게: 기본 모드가 아니면(감성·환경음·배경음) 기본 모드로 바꾼다(소리도 멈춘다).
      * - 자세히: 기본 모드면 감성 모드로 바꾼다. 환경음·배경음은 이미 자세한 묘사라서 모드를 그대로 둔다.
      * 모드를 바꿨으면 모드 안내와 "살펴볼게요"를 한 번에 읽는다(따로 읽으면 뒤 말이 앞 말을 끊는다).
+     * 지켜보기 모드에서는 모드를 바꾸지 않고 이번 묘사의 길이만 정한다.
      */
     override fun onDescribeWithDetailRequested(detailed: Boolean, heard: String?) {
         // 생각하는 중이면 askAgent가 앞 요청을 취소하고 앞 말을 대화 기록에 넣어 함께 보낸다.
+        if (Session.watching) {
+            // 지켜보기는 그대로 두고 이번 묘사만 원하는 길이로 한다.
+            askAgent(InputType.DESCRIBE, heard ?: DESCRIBE_INPUT, detail = if (detailed) Detail.FULL else Detail.BRIEF)
+            return
+        }
         val switched = if (detailed) Session.brief else !Session.brief
         if (switched) changeSoundMode(SoundMode.OFF, emotional = detailed, announce = false)
         askAgent(
@@ -884,29 +947,37 @@ class SeenarioController(
      * [announce]가 false면 모드 안내를 읽지 않는다(호출한 쪽이 따로 읽을 때).
      * [emotional]이면 감성 모드([mode]는 OFF)로 바꾼다. 감성 모드는 DB와 지난 모드에 off로 남는다.
      * 기본·환경음·배경음 모드로 바꾸면 감성 모드는 풀린다.
+     * [watching]이면 지켜보기 모드([mode]는 OFF)로 바꾸고 지켜보기를 시작한다(첫 장면은 [soundRequestDelayMs] 뒤 요청).
+     * 다른 모드로 바꾸면 지켜보기를 멈춘다. 지켜보기 모드도 DB와 지난 모드에 off로 남는다.
      */
     private fun changeSoundMode(
         mode: SoundMode,
         emotional: Boolean = false,
+        watching: Boolean = false,
         soundRequestDelayMs: Long = 0L,
         announce: Boolean = true,
     ) {
         val old = Session.soundMode
         val plan = SoundFeedbackPolicy.planModeCommand(old, mode)
         val toEmotional = emotional && mode == SoundMode.OFF
+        val toWatching = watching && mode == SoundMode.OFF && !toEmotional
+        val wasWatching = Session.watching
         Session.soundModeChangedByUser = true
         Session.soundMode = mode
         Session.emotional = toEmotional
+        Session.watching = toWatching
+        if (wasWatching && !toWatching) stopWatch("다른 모드로 바뀜")
         // 기본 모드로 바뀌거나 환경음 ↔ 배경음으로 바뀌면 지금 소리를 페이드로 멈춘다.
         // 사용자가 직접 말한 명령이므로 요청 순서 규칙과 상관없이 바로 적용한다.
         soundActions.onUserSoundModeChanged(old, mode)
         if (plan.announceMode && announce) {
             // 처음 소리를 켤 때는 모드 안내 뒤에 안전 안내를 이어 읽는다(소리 요청의 응답은 읽지 않으므로).
-            val notice = soundModeNotice(mode, toEmotional)
+            val notice = soundModeNotice(mode, toEmotional, toWatching)
             voice.speak(if (plan.requestSound && !soundNoticeDone) "$notice $MSG_SOUND_SAFETY" else notice)
         }
         if (plan.sameModeAgain) SoundLog.d("같은 모드 다시 요청: ${mode.wire} (모드 안내 없이 소리 요청을 다시 보냄)")
         if (plan.requestSound) requestSound(mode, soundRequestDelayMs) else cancelSoundRequest("기본 모드로 바뀜")
+        if (toWatching && !wasWatching) startWatch(soundRequestDelayMs)
         activity.lifecycleScope.launch { lastSoundMode.record(mode) }
         saveSoundModeToDb(mode)
     }
@@ -996,7 +1067,12 @@ class SeenarioController(
      * 생각하는 중이면 앞 요청을 취소하고, 답하지 못한 앞 말을 대화 기록에 넣은 뒤 새 말을 보낸다.
      * 에이전트가 두 말을 함께 보고 한 번만 답한다(고쳐 말했으면 새 말 위주로, 덧붙였으면 둘 다).
      */
-    private fun askAgent(type: InputType, input: String, lookingSpeech: String = MSG_LOOKING) {
+    private fun askAgent(
+        type: InputType,
+        input: String,
+        lookingSpeech: String = MSG_LOOKING,
+        detail: Detail = if (Session.brief) Detail.BRIEF else Detail.FULL,
+    ) {
         if (type == InputType.DESCRIBE) {
             refreshPermissions()
             if (Manifest.permission.CAMERA in missingPermissions) {
@@ -1033,7 +1109,7 @@ class SeenarioController(
                 image = jpeg?.let { Base64.encodeToString(it, Base64.NO_WRAP) },
                 history = Session.history.snapshot(),
                 soundMode = Session.soundMode,
-                detail = if (Session.brief) Detail.BRIEF else Detail.FULL,
+                detail = detail,
                 currentSoundId = player.activeSoundId,
             )
             if (BuildConfig.DEBUG) {
@@ -1076,6 +1152,121 @@ class SeenarioController(
                 type == InputType.DESCRIBE && remainingMs > 0 -> startFallbackDescribe(input, remainingMs)
                 else -> failAgent()
             }
+        }
+    }
+
+    /**
+     * 지켜보기를 시작한다. 휴대폰 안 변화 감지([watchMonitor])를 켜고, [delayMs] 뒤 지금 장면 사진 1장으로 첫 요청을 보낸다.
+     * 첫 요청의 사진이 비교 기준이 된다. 카메라 권한이 없으면 먼저 묻는다(허용되면 그때부터 사진이 들어온다).
+     */
+    private fun startWatch(delayMs: Long) {
+        refreshPermissions()
+        if (Manifest.permission.CAMERA in missingPermissions) requestPermissions()
+        watchMonitor.start()
+        if (status != SeenarioStatus.IDLE) watchMonitor.pause()
+        cancelWatchRequest("지켜보기 다시 시작")
+        watchJob = activity.lifecycleScope.launch {
+            if (delayMs > 0) delay(delayMs)
+            val frame = frames.forRequest()
+            if (frame == null) {
+                Log.d(AGENT_TAG, "[watch] 첫 사진 없음 → 휴대폰 안 감지가 기준 사진을 정함")
+                return@launch
+            }
+            watchMonitor.markSent(frame)
+            sendWatch(previous = null, current = frame)
+        }
+    }
+
+    /** 휴대폰 안에서 장면이 바뀐 것 같을 때. 보내던 요청이 있으면 이번은 건너뛴다(기준 사진이 그대로라 8초 뒤 다시 비교). */
+    private fun onWatchChange(previous: CameraFrame, current: CameraFrame) {
+        if (!Session.watching) return
+        if (watchJob?.isActive == true) {
+            Log.d(AGENT_TAG, "[watch] 변화 감지, 앞 요청이 진행 중이라 건너뜀")
+            return
+        }
+        watchMonitor.markSent(current)
+        watchJob = activity.lifecycleScope.launch { sendWatch(previous, current) }
+    }
+
+    /**
+     * 지켜보기 요청을 보낸다. [previous]가 없으면 첫 요청(지금 장면), 있으면 아까와 지금을 비교한다.
+     * speech가 빈 글이면(바뀐 게 없음) 조용히 있는다. 실패해도 알리지 않는다(다음 변화에서 다시 본다).
+     * 알림은 대기 중일 때만 읽고, 대화 기록에 에이전트 말로 넣고, "다시"의 대상으로 둔다.
+     * 첫 장면 문장은 모드 안내를 끊지 않도록 안내가 끝나길 기다린 뒤 읽는다.
+     */
+    private suspend fun sendWatch(previous: CameraFrame?, current: CameraFrame) {
+        val first = previous == null
+        val request = AgentRequest(
+            input = "",
+            inputType = InputType.WATCH,
+            image = Base64.encodeToString(current.jpeg, Base64.NO_WRAP),
+            previousImage = previous?.let { Base64.encodeToString(it.jpeg, Base64.NO_WRAP) },
+            history = Session.history.snapshot(),
+            soundMode = SoundMode.OFF,
+        )
+        Log.d(AGENT_TAG, "[watch] 요청 images=${if (first) 1 else 2}, power_save=$powerSave")
+        val response = try {
+            withTimeout(WATCH_TIMEOUT_MS) { agent.send(request) }
+        } catch (e: TimeoutCancellationException) {
+            Log.w(AGENT_TAG, "[watch] 응답 시간 초과")
+            return
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(AGENT_TAG, "[watch] 요청 실패", e)
+            return
+        }
+        val speech = response.speech.trim()
+        if (speech.isEmpty()) {
+            Log.d(AGENT_TAG, "[watch] 바뀐 것 없음 → 조용히")
+            return
+        }
+        if (first) {
+            withTimeoutOrNull(SPEECH_WAIT_MS) {
+                snapshotFlow { voice.uiState.status }.first { it != VoiceStatus.SPEAKING }
+            }
+        }
+        if (!Session.watching || status != SeenarioStatus.IDLE || sharePending ||
+            !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        ) {
+            Log.d(AGENT_TAG, "[watch] 알림 버림 (지켜보기 끝났거나 대기 중이 아님)")
+            return
+        }
+        Log.d(AGENT_TAG, "[watch] ${if (first) "첫 장면" else "변화"} 알림")
+        Session.history.add(HistoryItem.ROLE_AGENT, speech)
+        lastAnswer = speech
+        show(response.display.ifBlank { speech }, speech = speech, isResponse = true)
+    }
+
+    /** 5분이 지나 휴대폰 안 감지가 스스로 멈췄을 때. 기본 모드로 돌아가고 알린다. */
+    private fun onWatchExpired() {
+        endWatch("5분 지남", notice = MSG_WATCH_END)
+    }
+
+    /**
+     * 지켜보기 모드면 끝내고 기본 모드로 돌아간다. 끝냈으면 true.
+     * [notice]가 있고 앱이 화면에 있으면 읽는다.
+     */
+    private fun endWatch(reason: String, notice: String?): Boolean {
+        if (!Session.watching) return false
+        Log.d(TAG, "지켜보기 끝: $reason")
+        changeSoundMode(SoundMode.OFF, announce = false)
+        if (notice != null && activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) voice.speak(notice)
+        return true
+    }
+
+    /** 휴대폰 안 감지와 보내던 요청을 멈춘다(모드는 바꾸지 않음). */
+    private fun stopWatch(reason: String) {
+        cancelWatchRequest(reason)
+        if (watchMonitor.isRunning) watchMonitor.stop()
+    }
+
+    private fun cancelWatchRequest(reason: String) {
+        val job = watchJob ?: return
+        watchJob = null
+        if (job.isActive) {
+            job.cancel()
+            Log.d(AGENT_TAG, "[watch] 요청 취소 ($reason)")
         }
     }
 
@@ -1321,6 +1512,13 @@ class SeenarioController(
         const val TEXT_THINKING = "생각하고 있어요…"
         const val MSG_RESET = "대화를 처음부터 다시 시작할게요."
 
+        const val MSG_WATCH_END_SHORT = "${UsageGuide.WATCH_MODE_NAME}를 마칠게요."
+        const val MSG_WATCH_END = "$MSG_WATCH_END_SHORT 기본 모드로 돌아왔어요."
+        const val MSG_NOT_WATCHING = "지금은 지켜보고 있지 않아요."
+
+        /** 지켜보기 요청을 기다리는 최대 시간(서버는 8초). 늦은 변화 알림은 이미 지난 일이라 짧게 둔다. */
+        const val WATCH_TIMEOUT_MS = 10_000L
+
         /** 화면 길게 누르기처럼 들은 말이 없는 describe 요청의 input. */
         const val DESCRIBE_INPUT = "묘사해줘"
         const val MSG_MEMORIES_CLEARED = "기억을 모두 지웠어요."
@@ -1332,8 +1530,12 @@ class SeenarioController(
             "권한이 꺼져 있어요. 화면을 누르면 설정 화면을 열게요. 권한에서 카메라와 마이크를 허용해 주세요."
         const val MSG_OPEN_SETTINGS = "설정 화면을 열게요. 권한에서 카메라와 마이크를 허용해 주세요."
 
-        fun soundModeNotice(mode: SoundMode, emotional: Boolean = false): String = when (mode) {
-            SoundMode.OFF -> if (emotional) "감성 모드로 바꿨어요." else "기본 모드로 바꿨어요."
+        fun soundModeNotice(mode: SoundMode, emotional: Boolean = false, watching: Boolean = false): String = when (mode) {
+            SoundMode.OFF -> when {
+                emotional -> "감성 모드로 바꿨어요."
+                watching -> "${WATCH_MODE_LABEL}로 바꿨어요. 달라지는 게 있으면 알려 드릴게요. 그만하려면 '그만 봐'라고 하세요."
+                else -> "기본 모드로 바꿨어요."
+            }
             SoundMode.AMBIENT -> "환경음 모드로 바꿨어요."
             SoundMode.MUSIC -> "배경음 모드로 바꿨어요."
         }
@@ -1461,6 +1663,7 @@ fun SeenarioScreen(controller: SeenarioController, modifier: Modifier = Modifier
             status = controller.status,
             soundMode = controller.soundMode,
             emotional = controller.emotional,
+            watching = controller.watching,
             powerSave = controller.powerSave,
             lastHeard = voiceState.lastHeard,
             modifier = Modifier
@@ -1495,6 +1698,7 @@ private fun StatusPanel(
     status: SeenarioStatus,
     soundMode: SoundMode,
     emotional: Boolean,
+    watching: Boolean,
     powerSave: Boolean,
     lastHeard: String?,
     modifier: Modifier = Modifier,
@@ -1513,8 +1717,13 @@ private fun StatusPanel(
             modifier = Modifier.semantics { contentDescription = "현재 상태: ${status.label}" },
         )
         Spacer(Modifier.height(4.dp))
-        // 감성 모드는 소리 모드로는 off지만 화면에는 "감성 모드"로 보여 준다.
-        val modeLabel = if (emotional && soundMode == SoundMode.OFF) EMOTIONAL_MODE_LABEL else soundMode.label
+        // 감성·지켜보기 모드는 소리 모드로는 off지만 화면에는 그 이름으로 보여 준다.
+        val modeLabel = when {
+            soundMode != SoundMode.OFF -> soundMode.label
+            emotional -> EMOTIONAL_MODE_LABEL
+            watching -> WATCH_MODE_LABEL
+            else -> soundMode.label
+        }
         Text(
             text = "소리: $modeLabel",
             fontSize = 20.sp,

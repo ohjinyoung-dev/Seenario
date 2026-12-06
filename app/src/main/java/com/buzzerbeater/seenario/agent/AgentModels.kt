@@ -22,6 +22,13 @@ enum class InputType(val wire: String) {
     /** 소리 모드를 켤 때 소리만 고르는 조용한 요청(input은 ""). 응답의 speech는 읽지 않는다. */
     @SerialName("sound")
     SOUND("sound"),
+
+    /**
+     * 지켜보기 모드(가칭)의 장면 변화 요청(input은 ""). 첫 요청은 사진 1장(지금 장면 한 문장),
+     * 그다음은 [AgentRequest.previousImage](아까)와 [AgentRequest.image](지금)를 비교해 바뀌었을 때만 한 문장. 아니면 speech는 "".
+     */
+    @SerialName("watch")
+    WATCH("watch"),
 }
 
 /** 소리 모드. 사용자가 말로 고르고 `user_settings.sound_mode`에 [wire] 값으로 저장한다. */
@@ -78,6 +85,8 @@ data class AgentRequest(
     val detail: Detail = Detail.FULL,
     /** 지금 틀고 있는(받는 중 포함) 곡의 sound_id. 없으면 null(전송 생략). 서버는 새 장면에도 어울리면 이 곡을 유지한다. */
     @SerialName("current_sound_id") val currentSoundId: String? = null,
+    /** watch만: 비교할 아까 사진(base64 JPEG). 첫 요청이나 다른 요청에서는 null(전송 생략). */
+    @SerialName("previous_image") val previousImage: String? = null,
 )
 
 /** 에이전트 응답. [speech]는 TTS로 읽고 [display]는 화면에 보여 준다. */

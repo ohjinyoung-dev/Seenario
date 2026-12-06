@@ -28,6 +28,8 @@ package com.buzzerbeater.seenario.voice
  *   "이 풍경 엄마한테 보내줘"가 DESCRIBE로 가지 않게). "사진 보내도 돼"처럼 끝이 다르면 명령이 아니다.
  *   "글만", "사진 없이", "사진 빼고", "텍스트만", "묘사만"이 있으면 SHARE_TEXT_ONLY.
  *   "카톡", "카카오"가 있으면 공유 창 없이 카카오톡으로 바로 보낸다([isKakaoShare]). 예: "카톡으로 보내줘", "카카오톡으로 글만 공유해줘".
+ * - "그만 봐", "지켜보기 꺼"는 WATCH_STOP, "지켜봐줘", "지켜보기 모드"는 WATCH_MODE다(공유 다음, 다른 모드·묘사보다 먼저.
+ *   "주변 지켜봐줘"가 DESCRIBE로 가지 않게). 물음표가 있으면("지켜보기 모드가 뭐야?") 명령이 아니다.
  * - 어느 규칙에도 맞지 않으면 UNKNOWN이고, 이 말은 에이전트에 대화로 보낸다.
  */
 object CommandParser {
@@ -72,6 +74,10 @@ object CommandParser {
                 VoiceCommand.SHARE
             }
         }
+        if ('?' !in normalized) {
+            if (WATCH_STOP.any { it.containsMatchIn(normalized) }) return VoiceCommand.WATCH_STOP
+            if (WATCH_KEYWORDS.any { normalized.contains(it) }) return VoiceCommand.WATCH_MODE
+        }
         if (BASIC_MODE_COMMANDS.any { it.matches(normalized) }) return VoiceCommand.SOUND_OFF
         return rules.firstOrNull { (_, keywords) -> keywords.any { normalized.contains(it) } }
             ?.first
@@ -86,6 +92,15 @@ object CommandParser {
         Regex("""(소리)?(좀)?조용히(좀)?(해|해줘|해주세요|해줄래|하자)?[.!~]*"""),
         Regex("""(소리)?(좀)?기본으로(돌아가|돌아가줘|돌아가자|돌려|돌려줘|바꿔|바꿔줘|바꿔주세요|가|가줘|가자|해|해줘)?[.!~]*"""),
     )
+
+    /** 지켜보기를 끝내는 말: "그만 봐", "그만 보자", "지켜보기 꺼", "지켜보는 거 그만해". */
+    private val WATCH_STOP = listOf(
+        Regex("""그만(좀)?(봐|보)"""),
+        Regex("""지켜보.{0,4}(꺼|끄|그만|끝|멈춰|중지)"""),
+    )
+
+    /** 지켜보기 모드로 바꾸는 말: "지켜봐줘", "지켜보기 모드", "주변 지켜봐 줘". */
+    private val WATCH_KEYWORDS = listOf("지켜봐", "지켜보기")
 
     /** "기억" 뒤 4글자 안에 지우라는 말이 오는 문장(공백을 지운 뒤). */
     private val FORGET_MEMORIES = Regex("""기억.{0,4}(지워|삭제해|없애)""")

@@ -26,6 +26,12 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+        // 실제 폰(64비트 ARM)용 네이티브 라이브러리만 넣는다(MediaPipe의 x86·32비트 파일로 APK가 커지므로).
+        // PC 에뮬레이터(x86)에서는 지켜보기의 휴대폰 안 비교가 동작하지 않는다.
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+
         buildConfigField("String", "SUPABASE_URL", "\"${localProperties.getProperty("SUPABASE_URL", "")}\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${localProperties.getProperty("SUPABASE_ANON_KEY", "")}\"")
         buildConfigField("boolean", "USE_FAKE_AGENT", localProperties.getProperty("USE_FAKE_AGENT", "false"))

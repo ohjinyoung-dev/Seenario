@@ -15,11 +15,13 @@ class SoundModeSwipeTest {
     private fun classify(dx: Float, dy: Float) = SoundModeSwipe.classify(dx, dy, width, height, tolerance)
 
     @Test
-    fun `다음 모드는 기본 감성 환경음 배경음 순서로 돈다`() {
+    fun `다음 모드는 기본 감성 지켜보기 환경음 배경음 순서로 돈다`() {
         val basic = Mode(SoundMode.OFF)
         val emotional = Mode(SoundMode.OFF, emotional = true)
+        val watching = Mode(SoundMode.OFF, watching = true)
         assertEquals(emotional, SoundModeSwipe.next(basic))
-        assertEquals(Mode(SoundMode.AMBIENT), SoundModeSwipe.next(emotional))
+        assertEquals(watching, SoundModeSwipe.next(emotional))
+        assertEquals(Mode(SoundMode.AMBIENT), SoundModeSwipe.next(watching))
         assertEquals(Mode(SoundMode.MUSIC), SoundModeSwipe.next(Mode(SoundMode.AMBIENT)))
         assertEquals(basic, SoundModeSwipe.next(Mode(SoundMode.MUSIC)))
     }

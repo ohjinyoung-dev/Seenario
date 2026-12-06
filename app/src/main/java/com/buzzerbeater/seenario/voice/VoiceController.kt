@@ -403,6 +403,8 @@ class VoiceController(
             VoiceCommand.SOUND_OFF -> listener.onSoundModeRequested(SoundMode.OFF)
             VoiceCommand.SOUND_ON -> listener.onSoundOnRequested()
             VoiceCommand.EMOTIONAL_MODE -> listener.onEmotionalModeRequested()
+            VoiceCommand.WATCH_MODE -> listener.onWatchModeRequested()
+            VoiceCommand.WATCH_STOP -> listener.onWatchStopRequested()
             VoiceCommand.BRIEF_DESCRIBE -> listener.onDescribeWithDetailRequested(detailed = false, heard)
             VoiceCommand.DETAILED_DESCRIBE -> listener.onDescribeWithDetailRequested(detailed = true, heard)
             VoiceCommand.OPEN_SETTINGS -> listener.onOpenSettingsRequested()
