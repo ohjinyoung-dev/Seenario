@@ -320,6 +320,25 @@ class WatchMonitorTest {
     }
 
     @Test
+    fun `알림을 읽는 동안(듣기 없음) 폰을 돌렸으면 알린다`() {
+        val m = monitor()
+        m.start()
+        m.markSent(frame(scene = 1))
+        // 오래전 듣기 알림은 상관없다.
+        provider.markCue()
+        clock.ms += 10_000
+        m.pause()
+        clock.ms += 6_000
+        m.resume()
+        provider.update(frame(scene = 2, turned = 70.0))
+        settle()
+        val settled = frame(scene = 2, turned = 70.0)
+        provider.update(settled)
+        waitUntil { moves.isNotEmpty() }
+        assertSame(settled, moves.single())
+    }
+
+    @Test
     fun `말을 마치고 이어서 본 뒤에 돌리면 알린다`() {
         val m = monitor()
         m.start()
@@ -341,10 +360,13 @@ class WatchMonitorTest {
     }
 
     @Test
-    fun `쉬었다 이어 볼 때 폰 방향이 바뀌었으면 조용히 새 기준으로 삼는다`() {
+    fun `말하는 동안(듣기 알림 있음) 폰 방향이 바뀌었으면 조용히 새 기준으로 삼는다`() {
         val m = monitor()
         m.start()
         m.markSent(frame(scene = 1))
+        clock.ms += 1_000
+        provider.markCue()
+        clock.ms += 500
         m.pause()
         clock.ms += 20_000
         m.resume()

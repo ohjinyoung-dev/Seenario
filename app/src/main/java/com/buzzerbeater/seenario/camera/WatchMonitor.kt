@@ -32,8 +32,9 @@ import kotlin.coroutines.CoroutineContext
  *   움직임이 멈추고 카메라 밝기·초점이 맞춰지도록 1.5초 기다린 뒤의 사진을 새 기준으로 삼고 [onMoved](그 사진)를 부른다.
  *   앱은 "폰이 움직였어요"라고 알리고 그 사진으로 지금 모습을 첫 장면처럼 알려 주면 된다.
  *   [onMoved]도 마지막 전송 뒤 5초가 지나야 부른다. 그 전에 자리 잡으면 버리지 않고 5초가 될 때까지 기다렸다가 부른다.
- *   쉬는 동안([pause]~[resume]) 이미 폰이 돌아가 있었으면 조용히 기준만 바꾼다(듣고 말하는 동안 폰을 입에 댔다가 내려놓기 때문).
- *   이어서 본 뒤에 돌리는 것은 알린다(알림을 다 듣고 바로 폰을 돌리는 경우).
+ *   사용자가 말한 동안([pause]~[resume] 사이에 듣기 알림 [LatestFrameProvider.markCue]가 있었음) 이미 폰이 돌아가 있었으면
+ *   조용히 기준만 바꾼다(말하려고 폰을 입에 댔다가 내려놓기 때문). 앱이 알림을 읽기만 한 동안(듣기 없음) 돌린 것은 알린다
+ *   (사용자는 알림이 끝나기 전에 폰을 돌리곤 한다).
  * - [comparerFactory]는 [start] 때 작업 스레드에서 부르고(모델 읽기), [stop] 때 닫는다. 만들지 못하면 로그를 남기고 [onExpired]로 끝낸다.
  * - 콜백은 [callbackContext](기본 메인 스레드)에서 부른다. 사진은 메모리에서만 다룬다.
  *
@@ -74,8 +75,11 @@ class WatchMonitor(
     /** 이 시각까지는 새 기준 사진을 잡지 않는다(움직인 뒤 카메라가 자리 잡는 중). */
     private var settleUntilMs = 0L
 
-    /** [resume] 뒤 첫 사진에서, 쉬는 동안 폰이 이미 움직였는지 본다. 움직였으면 그 움직임은 알리지 않는다. */
+    /** [resume] 뒤 첫 사진에서, 쉬는 동안 폰이 이미 움직였는지 본다. 움직였으면 그 움직임은 알리지 않는다. 쉬는 동안 듣기가 있었을 때만. */
     private var quietRebase = false
+
+    /** 쉬기 시작한 시각. */
+    private var pausedAtMs = 0L
 
     val isRunning: Boolean get() = synchronized(lock) { running }
 
@@ -120,11 +124,17 @@ class WatchMonitor(
     }
 
     /** 앱이 듣기·생각·말하는 동안 잠시 쉰다. */
-    fun pause() = synchronized(lock) { paused = true }
+    fun pause() = synchronized(lock) {
+        if (!paused) pausedAtMs = now()
+        paused = true
+    }
 
     /** 쉬던 것을 이어서 본다. */
     fun resume() = synchronized(lock) {
-        if (paused) quietRebase = true
+        if (paused) {
+            val cue = frames.lastCueAtMs
+            quietRebase = cue != null && cue >= pausedAtMs - WatchPolicy.LISTEN_CUE_BEFORE_PAUSE_MS
+        }
         paused = false
     }
 

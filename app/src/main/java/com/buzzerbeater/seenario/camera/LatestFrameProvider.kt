@@ -41,6 +41,11 @@ class LatestFrameProvider(
     /** 마지막 듣기 알림 시각. 요청에 쓰거나 [clearCue]하면 지운다. */
     private var cueAtMs: Long? = null
 
+    /** 마지막으로 [markCue]한 시각(지우지 않음). 지켜보기가 "말하려고 폰을 입에 댔다 내린 것"인지 볼 때 쓴다. 없으면 null. */
+    @Volatile
+    var lastCueAtMs: Long? = null
+        private set
+
     /** 알림 순간 앞뒤([FramePick.inCueWindow])의 사진. */
     private val cueFrames = mutableListOf<CameraFrame>()
 
@@ -70,6 +75,7 @@ class LatestFrameProvider(
      */
     fun markCue() {
         val at = now()
+        lastCueAtMs = at
         synchronized(this) {
             cueAtMs = at
             cueFrames.clear()
