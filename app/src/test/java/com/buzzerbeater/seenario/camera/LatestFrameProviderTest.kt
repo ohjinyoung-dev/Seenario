@@ -168,6 +168,46 @@ class LatestFrameProviderTest {
     }
 
     @Test
+    fun `steady는 지금 사진이 흔들리지 않으면 바로 돌려준다`() = runBlocking {
+        val clock = Clock(10_000)
+        val p = provider(clock)
+        var requests = 0
+        p.requester = { requests++ }
+        val still = frame(9_900, motion = 0.1f)
+        p.update(still)
+        assertSame(still, p.steady())
+        assertEquals(0, requests)
+    }
+
+    @Test
+    fun `steady는 흔들리면 새 사진을 요청해 흔들리지 않은 것을 기다린다`() = runBlocking {
+        val clock = Clock(10_000)
+        val p = provider(clock)
+        p.update(frame(9_900, motion = 1.4f))
+        val still = frame(10_100, motion = 0.2f)
+        p.requester = { p.update(still) }
+        assertSame(still, p.steady())
+    }
+
+    @Test
+    fun `steady는 끝내 흔들리면 가장 덜 흔들린 사진을 돌려준다`() = runBlocking {
+        val clock = Clock(10_000)
+        val p = provider(clock)
+        val shaky = frame(9_900, motion = 1.4f)
+        val lessShaky = frame(10_100, motion = 0.6f)
+        val shakyAgain = frame(10_200, motion = 0.9f)
+        p.update(shaky)
+        val replies = ArrayDeque(listOf(lessShaky, shakyAgain))
+        p.requester = { replies.removeFirstOrNull()?.let(p::update) }
+        assertSame(lessShaky, p.steady(timeoutMs = 200))
+    }
+
+    @Test
+    fun `steady는 사진이 없으면 null`() = runBlocking {
+        assertNull(provider(Clock(10_000)).steady(timeoutMs = 50))
+    }
+
+    @Test
     fun `절전 모드처럼 최근 사진이 없으면 알림 때 1장 요청한다`() {
         val clock = Clock(10_000)
         val p = provider(clock)

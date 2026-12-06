@@ -1168,7 +1168,8 @@ class SeenarioController(
         cancelWatchRequest("지켜보기 다시 시작")
         watchJob = activity.lifecycleScope.launch {
             if (delayMs > 0) delay(delayMs)
-            val frame = frames.forRequest()
+            // 켜는 순간(화면 밀기·탭)에는 손이 닿아 흔들리기 쉬워 흔들리지 않은 사진을 잠깐 기다린다(최대 1.5초).
+            val frame = frames.steady()
             if (frame == null) {
                 Log.d(AGENT_TAG, "[watch] 첫 사진 없음 → 휴대폰 안 감지가 기준 사진을 정함")
                 return@launch
@@ -1178,7 +1179,7 @@ class SeenarioController(
         }
     }
 
-    /** 휴대폰 안에서 장면이 바뀐 것 같을 때. 보내던 요청이 있으면 이번은 건너뛴다(기준 사진이 그대로라 8초 뒤 다시 비교). */
+    /** 휴대폰 안에서 장면이 바뀐 것 같을 때. 보내던 요청이 있으면 이번은 건너뛴다(기준 사진이 그대로라 5초 뒤 다시 비교). */
     private fun onWatchChange(previous: CameraFrame, current: CameraFrame) {
         if (!Session.watching) return
         if (watchJob?.isActive == true) {

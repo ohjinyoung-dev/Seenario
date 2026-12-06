@@ -117,6 +117,30 @@ class LatestFrameProvider(
         return chosen
     }
 
+    /**
+     * 지켜보기 첫 장면처럼 알림 순간이 아닌 "지금" 사진이 필요할 때. 흔들리지 않은 사진([FramePick.isSteady])이 나올 때까지
+     * 카메라에 사진을 요청하며 [timeoutMs]까지 기다리고, 끝내 흔들리면 그동안 가장 덜 흔들린 사진을 돌려준다.
+     * 화면을 밀거나 탭해 켜는 순간에는 손이 폰에 닿아 있어 첫 사진이 흔들리기 쉽기 때문이다. 알림 순간 사진은 버린다.
+     */
+    suspend fun steady(timeoutMs: Long = STEADY_WAIT_MS): CameraFrame? {
+        clearCue()
+        val startMs = now()
+        var best = fresh() ?: return null
+        var waited = 0
+        while (!FramePick.isSteady(best)) {
+            val left = timeoutMs - (now() - startMs)
+            val request = requester
+            if (left <= 0 || request == null) break
+            val previous = frame.value
+            request()
+            val next = withTimeoutOrNull(left) { frame.first { it != null && it !== previous } } ?: break
+            waited++
+            if ((next.motion ?: 0f) < (best.motion ?: 0f)) best = next
+        }
+        log("사진: 흔들리지 않은 지금 사진${if (waited > 0) "(${waited}장 더 봄)" else ""} ${describe(best, now())}")
+        return best
+    }
+
     private fun describe(f: CameraFrame, base: Long): String =
         "(${f.timestampMs - base}ms, 움직임 ${f.motion?.let { "%.2f".format(it) } ?: "모름"})"
 
@@ -139,6 +163,9 @@ class LatestFrameProvider(
     companion object {
         const val FRESH_MAX_AGE_MS = 1_500L
         const val FRESH_TIMEOUT_MS = 1_000L
+
+        /** [steady]가 흔들리지 않은 사진을 기다리는 최대 시간. */
+        const val STEADY_WAIT_MS = 1_500L
 
         /** 1초에 1장이므로 알림 순간 앞 1.5초를 덮기에 충분하다. */
         const val RECENT_FRAMES = 3

@@ -31,8 +31,9 @@ import kotlin.coroutines.CoroutineContext
  * - 폰이 움직였으면(20도 넘게 돌았거나 걷는 중) 비교하지 않는다(사람이 떠났다고 잘못 알리지 않게). 돌림과 걸음은 가르지 않는다.
  *   움직임이 멈추고 카메라 밝기·초점이 맞춰지도록 1.5초 기다린 뒤의 사진을 새 기준으로 삼고 [onMoved](그 사진)를 부른다.
  *   앱은 "폰이 움직였어요"라고 알리고 그 사진으로 지금 모습을 첫 장면처럼 알려 주면 된다.
- *   [onMoved]도 마지막 전송 뒤 5초가 지나야 부르고, 그 전이면 조용히 기준만 바꾼다. [resume] 바로 뒤의 움직임도 조용히 넘긴다
- *   (듣고 말하는 동안 폰을 입에 댔다가 내려놓기 때문).
+ *   [onMoved]도 마지막 전송 뒤 5초가 지나야 부른다. 그 전에 자리 잡으면 버리지 않고 5초가 될 때까지 기다렸다가 부른다.
+ *   쉬는 동안([pause]~[resume]) 이미 폰이 돌아가 있었으면 조용히 기준만 바꾼다(듣고 말하는 동안 폰을 입에 댔다가 내려놓기 때문).
+ *   이어서 본 뒤에 돌리는 것은 알린다(알림을 다 듣고 바로 폰을 돌리는 경우).
  * - [comparerFactory]는 [start] 때 작업 스레드에서 부르고(모델 읽기), [stop] 때 닫는다. 만들지 못하면 로그를 남기고 [onExpired]로 끝낸다.
  * - 콜백은 [callbackContext](기본 메인 스레드)에서 부른다. 사진은 메모리에서만 다룬다.
  *
@@ -73,7 +74,7 @@ class WatchMonitor(
     /** 이 시각까지는 새 기준 사진을 잡지 않는다(움직인 뒤 카메라가 자리 잡는 중). */
     private var settleUntilMs = 0L
 
-    /** [resume] 뒤 첫 판단에서는 방향이 바뀌어도 알리지 않는다. */
+    /** [resume] 뒤 첫 사진에서, 쉬는 동안 폰이 이미 움직였는지 본다. 움직였으면 그 움직임은 알리지 않는다. */
     private var quietRebase = false
 
     val isRunning: Boolean get() = synchronized(lock) { running }
@@ -165,11 +166,10 @@ class WatchMonitor(
             if (!running || paused || this.scope !== scope) return
             val nowMs = now()
             val step = WatchPolicy.step(frame, base, startedAtMs, lastSentAtMs, nowMs, settleUntilMs)
-            val quiet = quietRebase
-            // 흔들리지 않는 사진으로 한 번 판단했으면 쉬고 난 뒤의 "조용히"는 끝낸다.
-            if (step != WatchPolicy.Step.WALKING && step != WatchPolicy.Step.SHAKY && step != WatchPolicy.Step.SETTLING) {
-                quietRebase = false
-            }
+            // 쉬고 난 뒤 첫 사진으로만 판단한다: 이때 이미 돌아가 있거나 걷는 중이면 쉬는 동안 움직인 것.
+            // 흔들리는 사진이어도 방향 값은 정확하므로 기다리지 않는다(기다리면 그 뒤에 돌린 것까지 조용해진다).
+            val quiet = quietRebase && base?.let { WatchPolicy.isTurned(it, frame) || WatchPolicy.isWalking(frame) } == true
+            quietRebase = false
             when (step) {
                 WatchPolicy.Step.EXPIRED -> {
                     expireLocked(scope)
@@ -186,15 +186,22 @@ class WatchMonitor(
                 }
                 WatchPolicy.Step.SHAKY, WatchPolicy.Step.TOO_SOON, WatchPolicy.Step.SETTLING -> return
                 WatchPolicy.Step.SET_BASE -> {
-                    base = frame
                     val moved = pendingMove
+                    if (moved && !pendingQuiet && !WatchPolicy.canNotify(lastSentAtMs, nowMs)) {
+                        // 보낸 지 얼마 안 됐으면 움직임 알림을 버리지 않고, 간격이 지날 때까지 기준 없이 기다린다.
+                        settleUntilMs = lastSentAtMs + WatchPolicy.MIN_SEND_INTERVAL_MS
+                        log("지켜보기 움직인 뒤 자리 잡음 → %.1f초 뒤 알림(보낸 지 얼마 안 됨)".format((settleUntilMs - nowMs) / 1000f))
+                        return
+                    }
+                    base = frame
                     pendingMove = false
                     if (!moved) {
                         log("지켜보기 기준 사진 정함")
                         return
                     }
-                    val tell = !pendingQuiet && WatchPolicy.canNotify(lastSentAtMs, nowMs)
-                    log("지켜보기 움직인 뒤 자리 잡음 → 새 기준 사진" + if (tell) "" else "(알리지 않음)")
+                    val tell = !pendingQuiet
+                    pendingQuiet = false
+                    log("지켜보기 움직인 뒤 자리 잡음 → 새 기준 사진" + if (tell) "" else "(쉬는 동안 움직여 알리지 않음)")
                     if (!tell) return
                     lastSentAtMs = nowMs
                     notify = { onMoved(frame) }

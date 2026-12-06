@@ -290,21 +290,54 @@ class WatchMonitorTest {
     }
 
     @Test
-    fun `5초 안에 돌았으면 알리지 않고 기준만 바꾼다`() {
+    fun `보낸 지 5초 안에 돌았으면 버리지 않고 5초가 지나면 알린다`() {
         val m = monitor()
         m.start()
         m.markSent(frame(scene = 1))
-        clock.ms += 3_000
+        clock.ms += 1_000
         provider.update(frame(scene = 2, turned = 60.0))
         settle()
-        val settled = frame(scene = 2, turned = 60.0)
-        provider.update(settled)
+        provider.update(frame(scene = 2, turned = 60.0))
         Thread.sleep(50)
         assertTrue(moves.isEmpty())
+        // 아직 5초 전이면 기다린다.
+        clock.ms += 1_000
+        provider.update(frame(scene = 2, turned = 60.0))
+        Thread.sleep(50)
+        assertTrue(moves.isEmpty())
+        // 보낸 지 5초가 되면 그때 사진으로 알린다.
+        clock.ms = clock.ms - 3_500 + WatchPolicy.MIN_SEND_INTERVAL_MS
+        val settled = frame(scene = 2, turned = 60.0)
+        provider.update(settled)
+        waitUntil { moves.isNotEmpty() }
+        assertSame(settled, moves.single())
+        assertEquals(0, comparer.calls.get())
+        // 그 사진이 새 기준이다.
         clock.ms += 9_000
         provider.update(frame(scene = 3, turned = 60.0))
         waitUntil { changes.isNotEmpty() }
         assertSame(settled, changes.single().first)
+    }
+
+    @Test
+    fun `말을 마치고 이어서 본 뒤에 돌리면 알린다`() {
+        val m = monitor()
+        m.start()
+        m.markSent(frame(scene = 1))
+        m.pause()
+        clock.ms += 9_000
+        m.resume()
+        // 이어서 본 첫 사진은 그대로다(쉬는 동안 움직이지 않음). 흔들려도 방향으로 판단한다.
+        provider.update(frame(scene = 1, motion = 0.8f))
+        clock.ms += 1_000
+        provider.update(frame(scene = 2, turned = 90.0, motion = 1.5f))
+        clock.ms += 1_000
+        provider.update(frame(scene = 2, turned = 90.0))
+        settle()
+        val settled = frame(scene = 2, turned = 90.0)
+        provider.update(settled)
+        waitUntil { moves.isNotEmpty() }
+        assertSame(settled, moves.single())
     }
 
     @Test
@@ -359,20 +392,20 @@ class WatchMonitorTest {
     }
 
     @Test
-    fun `걷다가 5초 안에 멈추면 알리지 않고 새 기준만 잡는다`() {
+    fun `걷다가 5초 안에 멈추면 5초가 지난 뒤 알린다`() {
         val m = monitor()
         m.start()
         m.markSent(frame(scene = 1))
         clock.ms += 1_000
         provider.update(frame(scene = 2, steps = 6))
         clock.ms += 2_000
-        val stopped = frame(scene = 3)
-        provider.update(stopped)
+        provider.update(frame(scene = 3))
         Thread.sleep(50)
         assertTrue(moves.isEmpty())
-        clock.ms += 9_000
-        provider.update(frame(scene = 4))
-        waitUntil { changes.isNotEmpty() }
-        assertSame(stopped, changes.single().first)
+        clock.ms += 2_000
+        val stopped = frame(scene = 3)
+        provider.update(stopped)
+        waitUntil { moves.isNotEmpty() }
+        assertSame(stopped, moves.single())
     }
 }
