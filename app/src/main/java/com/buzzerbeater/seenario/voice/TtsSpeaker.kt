@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
@@ -26,6 +27,7 @@ class TtsSpeaker(
     context: Context,
     private val onSpeakingChanged: (Boolean) -> Unit,
 ) {
+    private val resolver = context.applicationContext.contentResolver
     private val mainHandler = Handler(Looper.getMainLooper())
     private val talkBack: TalkBackSpeechMonitor =
         TalkBackSpeechMonitor(context.applicationContext, mainHandler, ::onTalkBackStarted)
@@ -168,6 +170,7 @@ class TtsSpeaker(
         currentOnDone = onDone
         currentYields = yieldToTalkBack
         currentStartedAt = SystemClock.uptimeMillis()
+        tts.setSpeechRate(speechRate())
         val result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
         if (result != TextToSpeech.SUCCESS) {
             Log.e(TAG, "TTS speak 실패: $result")
@@ -210,8 +213,21 @@ class TtsSpeaker(
             onUtteranceFinished(utteranceId, completed = false)
     }
 
+    /**
+     * 휴대폰 기본 TTS 속도에 [SPEED_UP]을 곱한 속도. 앱이 속도를 정하면 휴대폰 설정 대신 그 값을 쓰므로,
+     * 휴대폰에서 직접 맞춘 속도를 덮지 않도록 그 위에 곱한다. 읽을 때마다 다시 읽어 설정 변경을 바로 따른다.
+     */
+    private fun speechRate(): Float =
+        Settings.Secure.getInt(resolver, Settings.Secure.TTS_DEFAULT_RATE, DEFAULT_RATE) / DEFAULT_RATE.toFloat() * SPEED_UP
+
     private companion object {
         const val TAG = "SEENARIO_VOICE"
+
+        /** 휴대폰 기본 속도보다 이만큼 빠르게 읽는다. 1f로 바꾸면 원래 속도. */
+        const val SPEED_UP = 1.2f
+
+        /** Settings.Secure.TTS_DEFAULT_RATE의 보통 속도(1.0배). */
+        const val DEFAULT_RATE = 100
 
         /** TalkBack이 이만큼 조용하면 말을 마쳤다고 본다(문장 사이 쉼보다 길게). */
         const val TALKBACK_QUIET_MS = 400L
