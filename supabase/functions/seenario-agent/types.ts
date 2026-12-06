@@ -2,7 +2,7 @@
 
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 
-export type InputType = "speech" | "describe" | "sound";
+export type InputType = "speech" | "describe" | "sound" | "watch";
 export type SoundModeOrOff = "off" | "ambient" | "music";
 /** 묘사 길이. brief(기본 모드)면 1~2문장, full이면 3~4문장. describe에만 쓴다. */
 export type Detail = "brief" | "full";
@@ -19,6 +19,8 @@ export type AgentRequest = {
   detail: Detail;
   /** 앱이 지금 틀고 있는 곡의 sound_id(선택). describe에서 새 장면에도 어울리면 그 곡을 유지한다. */
   current_sound_id?: string;
+  /** watch만. 비교할 이전 사진(base64 JPEG). 첫 요청(기준 장면)에는 없다. */
+  previous_image?: string;
 };
 
 export type AgentAction = {
