@@ -124,7 +124,7 @@ Personal memory (incremental SQL `supabase/sql/20261204_memory_vector.sql`): pgv
 
 - 기본 모드(묘사)와 대화 모드를 하나로 합친다. 앱은 사용자 입력과 최신 카메라 사진을 Edge Function `seenario-agent`로 보낸다. 에이전트는 생각 → 도구 사용 → 판단을 최대 3번 반복한 뒤 답한다.
 - 사진 촬영과 소리 재생은 앱이 맡는다. 서버는 응답의 `actions`로 무엇을 할지 지시만 한다.
-- `seenario-agent`(서버 15초 제한)는 지금 **Gemini만** 쓴다. describe는 반복 없이 사진 → Gemini 1번 → 묘사이고(`detail`이 `brief`면 1~2문장, 같은 호출에서 엽서 공유용 사진 검사 `photo_ok`/`photo_issue`도 판단), 사진이 없으면 400 `image_required`라서 앱이 `describe-scene`으로 대신 묘사한다. speech는 Gemini 함수 호출로 최대 3번 반복하며, 소리 모드가 켜져 있으면 `pick_sound`/`stop_sound` 도구를 준다. sound(`sound_request.ts`)는 반복 없이 사진 → Gemini 1번(`tags`, `existing_sounds`만) → 곡 고르기이고, `speech`/`display`는 빈 문자열이다. `sound_mode`가 `off`면 400 `sound_mode_off`, 사진이 없으면 400 `image_required`. 곡 고르기는 describe·speech·sound 모두 `tools/sound.ts`를 쓰고, 고른 곡은 `actions`의 `play_sound`(volume 0.4)로 보낸다.
+- `seenario-agent`(서버 15초 제한)는 지금 **Gemini만** 쓴다. describe는 반복 없이 사진 → Gemini 1번 → 묘사이고(`detail`이 `brief`면 1~2문장, 같은 호출에서 엽서 공유용 사진 검사 `photo_ok`/`photo_issue`도 판단), 사진이 없으면 400 `image_required`라서 앱이 `describe-scene`으로 대신 묘사한다. speech는 Gemini 함수 호출로 최대 3번 반복하며, 소리 모드가 켜져 있으면 `pick_sound`/`stop_sound` 도구를 준다. sound(`sound_request.ts`)는 반복 없이 사진 → Gemini 1번(`tags`, `existing_sounds`만) → 곡 고르기이고, `speech`/`display`는 빈 문자열이다. `sound_mode`가 `off`면 400 `sound_mode_off`, 사진이 없으면 400 `image_required`. 곡 고르기는 describe·speech·sound 모두 `tools/sound.ts`를 쓰고(describe만 `current_sound_id`를 넘겨 지금 곡 유지 규칙을 적용), 고른 곡은 `actions`의 `play_sound`(volume 0.4)로 보낸다.
 - Edge Function 공용 코드는 `supabase/functions/_shared/`에 있다: `gemini.ts`(여러 키 × 모델 시간차 호출. 키는 secret `GEMINI_API_KEY_<이름>`(또는 `GEMINI_KEY_<이름>`)마다 하나씩 두고, DB·로그에는 이름(예: `ojy1`)만 남긴다. 키는 모델마다 오늘(태평양 시간) 성공 요청이 가장 적은 것부터 쓴다. 모델 후보 순서는 secret `GEMINI_MODELS`로 바꿀 수 있고, 없으면 무료 한도가 넉넉한 Flash Lite부터 부른다. 2.5초 안에 답이 없으면 다음 모델을 같이 출발시킨다. 503·응답 없음(8초 넘게 답이 없다가 취소)·시간 초과는 그 모델을 모든 키에서 10분, 429는 그 키×모델만 Google이 알려 준 시간(하루 한도면 태평양 자정)까지, 키 오류(401/402 결제·크레딧/403/잘못된 키)는 그 키를 1시간 건너뛴다. 모든 키×모델이 건너뛰는 중이면 일시적인 이유(503·응답 없음·시간 초과)로 건너뛰던 것은 평소처럼 다시 부른다(429·키 오류는 계속 건너뜀). 429·키 오류면 같은 모델을 다음 키로 바로 다시 부른다. 생각 단계를 지원하지 않는 모델은 낮춰서 다시 보낸다), `model_status.ts`(키×모델별 건너뛰기와 오늘 요청 수·토큰 수를 테이블 `gemini_model_status`에 두어 모든 인스턴스가 함께 본다. `key_name`/`model`의 `*`는 "모든 키/모든 모델". 사용량 더하기는 DB 함수 `gemini_record_usage()`. service role로만 접근), `http.ts`(응답, 사용자 확인), `sound_pick.ts`(describe-scene의 음원 선택), `sound_tags.ts`.
 - 기존 `describe-scene`은 대신 묘사용으로 남긴다. 요청 본문의 선택 `detail`이 `"brief"`면 1~2문장으로 묘사한다. 현재 `describe-scene`은 `{ description, model }`을 돌려준다. `user_settings.sound_mode`가 `ambient`/`music`이면 `soundMode`, `tags`(`SOUND_TAGS` 값), `sound`도 함께 돌려준다. `sound`는 `{ id, title, mode, url(1시간 signed URL), loopable, tags }` 형태이고, 고르지 못하면 `null`이다. 앱(`SceneDescriber`)은 아직 이 값들을 로그로만 남긴다.
 - **개인화 메모리**(`seenario-agent/memory.ts`, `memory_tools.ts`, `_shared/embedding.ts`): 사진은 저장하지 않고 글만 `memories`에 저장한다.
@@ -143,11 +143,13 @@ Personal memory (incremental SQL `supabase/sql/20261204_memory_vector.sql`): pgv
   "image": "base64 JPEG",
   "history": [{ "role": "user | agent", "text": "string" }],
   "sound_mode": "off | ambient | music",
-  "detail": "brief | full (선택, 없으면 full)"
+  "detail": "brief | full (선택, 없으면 full)",
+  "current_sound_id": "string (선택, 지금 틀고 있는 곡)"
 }
 ```
 
 - `detail`은 묘사 길이다. 기본 모드면 `brief`(1~2문장), 감성·환경음·배경음 모드면 `full`(3~4문장). describe에만 쓰인다.
+- `current_sound_id`: 앱이 지금 틀고 있는(받는 중 포함) 곡의 `sound_id`. 없으면 필드를 뺀다. describe에서 이 곡이 새 장면에도 어울리면 서버가 그대로 고른다(같은 곡이 오면 앱은 다시 시작하지 않음). speech·sound는 쓰지 않는다.
 - 소리 모드는 사용자가 말로 고르며 기본값은 `off`다. 에이전트는 고른 모드 안에서만 음원을 고른다.
 
 응답:
@@ -193,6 +195,7 @@ Personal memory (incremental SQL `supabase/sql/20261204_memory_vector.sql`): pgv
 - `sounds.tags`는 "어울리는 상황"(`SOUND_TAGS`)이고, `sounds.contains`는 "음원에 실제로 들리는 소리"다. 고를 때 점수는 `tags`로 매기고, 제외는 `contains`로 판단한다.
 - 입력: `{ "mode": "ambient" | "music", "tags": SOUND_TAGS 안의 값 배열, "existing_sounds": 이미 들리는 소리 종류 배열 }`
   - `existing_sounds` 값은 `contains`와 같은 목록을 쓴다: `birds`, `wind`, `rain`, `water`, `traffic`, `people`, `music`, `insects`, `fire`.
+- 선택 입력 `current_sound_id`: 지금 곡이 아래 제외 규칙을 통과한 후보에 있고 점수가 최고점의 70%(`KEEP_RATIO`) 이상이면 그 곡을 그대로 고른다(동점 무작위보다 먼저). 같은 방에서 다시 묘사해도 곡이 바뀌지 않고, 장소를 옮겨 점수가 크게 떨어지면 바뀐다.
 - 출력: `{ "sound_id", "title", "url"(1시간 signed URL), "loopable" }` 또는 `null`
 - `contains`가 `existing_sounds`와 하나라도 겹치는 음원은 제외한다. 실제 주변 소리와 같은 소리를 겹쳐 틀지 않기 위해서다.
 

@@ -30,6 +30,7 @@ const MAX_IMAGE_BASE64_LENGTH = 2_000_000; // 약 1.5MB JPEG (describe-scene과 
 const MAX_INPUT_LENGTH = 1_000;
 const MAX_HISTORY = 6;
 const MAX_HISTORY_TEXT_LENGTH = 2_000;
+const MAX_SOUND_ID_LENGTH = 100;
 const SOUND_MODES = new Set<string>(["off", "ambient", "music"]);
 
 /** 요청 본문을 검사해 약속 형식으로 맞춘다. 잘못되면 AgentError. */
@@ -66,7 +67,21 @@ function parseRequest(body: any): AgentRequest {
   // 모르는 값이나 빈 값이면 자세한 묘사(full)로 본다.
   const detail: Detail = body.detail === "brief" ? "brief" : "full";
 
-  return { input, input_type: inputType, image, history, sound_mode: soundMode, detail };
+  // 지금 틀고 있는 곡. 문자열이 아니거나 너무 길면 없는 것으로 본다.
+  const currentSoundId = typeof body.current_sound_id === "string" && body.current_sound_id.trim() &&
+      body.current_sound_id.length <= MAX_SOUND_ID_LENGTH
+    ? body.current_sound_id.trim()
+    : undefined;
+
+  return {
+    input,
+    input_type: inputType,
+    image,
+    history,
+    sound_mode: soundMode,
+    detail,
+    ...(currentSoundId ? { current_sound_id: currentSoundId } : {}),
+  };
 }
 
 Deno.serve(async (req) => {

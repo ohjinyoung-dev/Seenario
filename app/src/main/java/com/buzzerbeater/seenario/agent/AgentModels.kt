@@ -76,6 +76,8 @@ data class AgentRequest(
     @SerialName("sound_mode") val soundMode: SoundMode = SoundMode.OFF,
     /** 묘사 길이. 기본 모드면 brief. */
     val detail: Detail = Detail.FULL,
+    /** 지금 틀고 있는(받는 중 포함) 곡의 sound_id. 없으면 null(전송 생략). 서버는 새 장면에도 어울리면 이 곡을 유지한다. */
+    @SerialName("current_sound_id") val currentSoundId: String? = null,
 )
 
 /** 에이전트 응답. [speech]는 TTS로 읽고 [display]는 화면에 보여 준다. */

@@ -13,20 +13,30 @@ export const PLAY_VOLUME = 0.4;
 
 export type PickLog = { found: boolean; title?: string; sound?: SoundPick };
 
-/** 곡을 고르고 로그를 남긴다. url은 로그에 남기지 않는다. */
+/**
+ * 곡을 고르고 로그를 남긴다. url은 로그에 남기지 않는다.
+ * [currentSoundId]를 주면 그 곡이 새 장면에도 어울릴 때 그대로 고른다(describe만 준다).
+ */
 export async function logPick(
   ctx: AgentContext,
   mode: SoundMode,
   rawTags: unknown,
   rawExisting: unknown,
   from: string,
+  currentSoundId?: string,
 ): Promise<PickLog> {
   const tags = normalizeTags(rawTags).slice(0, MAX_TAGS);
   const existing = normalizeExistingSounds(rawExisting);
-  const picked = await pickAgentSound(ctx.supabase, { mode, tags, existing_sounds: existing });
+  const picked = await pickAgentSound(ctx.supabase, {
+    mode,
+    tags,
+    existing_sounds: existing,
+    current_sound_id: currentSoundId,
+  });
+  const kept = currentSoundId !== undefined && picked?.sound_id === currentSoundId;
   console.log(
     `sound pick from=${from} mode=${mode} tags=${JSON.stringify(tags)} existing=${JSON.stringify(existing)}`,
-    picked ? `→ ${picked.sound_id} "${picked.title}"` : "→ none",
+    picked ? `→ ${picked.sound_id} "${picked.title}"${kept ? " (kept)" : ""}` : "→ none",
   );
   return picked ? { found: true, title: picked.title, sound: picked } : { found: false };
 }
