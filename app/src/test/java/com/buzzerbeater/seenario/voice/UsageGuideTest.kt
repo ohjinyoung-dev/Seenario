@@ -82,6 +82,10 @@ class UsageGuideTest {
         assertTrue(plain.contains("'자세히 묘사해줘'") && plain.contains("'절전 모드 켜'"))
         assertTrue(plain.contains("다녀간 곳과 들려주신 이야기를 글로 기억해요.") && plain.contains("'기억 지워줘'"))
         assertTrue(plain.contains("'보내줘'라고 하면 방금 들은 묘사를 사진과 함께 엽서로 보낼 수 있어요."))
+        // 버즈 대화 감지 안내는 자세한 사용법에만, 화면 글에도 나온다.
+        assertTrue(plain.contains(UsageGuide.BUDS_VOICE_DETECT) && talkBack.contains(UsageGuide.BUDS_VOICE_DETECT))
+        assertFalse(UsageGuide.speech(talkBack = false, speechAvailable = true).contains("버즈"))
+        assertTrue(UsageGuide.display(talkBack = false, speechAvailable = true).contains("• ${UsageGuide.BUDS_VOICE_DETECT}"))
         // 기억 안내는 자세한 사용법에만 둔다.
         assertFalse(UsageGuide.speech(talkBack = false, speechAvailable = true).contains("기억"))
         assertTrue(plain.endsWith("가운데에서 위아래로 밀면 사용법을 다시 들을 수 있어요."))
