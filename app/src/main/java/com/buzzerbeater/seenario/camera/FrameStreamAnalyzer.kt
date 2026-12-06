@@ -113,7 +113,7 @@ class FrameStreamAnalyzer(
         if (output !== source) output.recycle()
         source.recycle()
 
-        return CameraFrame(bytes, width, height, timestampMs, motion, pose?.orientation, pose?.accelSd)
+        return CameraFrame(bytes, width, height, timestampMs, motion, pose?.orientation, pose?.steps)
     }
 
     companion object {

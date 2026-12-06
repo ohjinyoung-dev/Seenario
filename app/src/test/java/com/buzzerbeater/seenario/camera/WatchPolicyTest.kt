@@ -18,8 +18,8 @@ class WatchPolicyTest {
         timestampMs: Long = 0,
         motion: Float? = 0.1f,
         orientation: FloatArray? = yaw(0.0),
-        accelSd: Float? = 0.1f,
-    ) = CameraFrame(ByteArray(1), width = 1, height = 1, timestampMs = timestampMs, motion = motion, orientation = orientation, accelSd = accelSd)
+        steps: Int? = 0,
+    ) = CameraFrame(ByteArray(1), width = 1, height = 1, timestampMs = timestampMs, motion = motion, orientation = orientation, steps = steps)
 
     private val base = frame()
 
@@ -86,10 +86,10 @@ class WatchPolicyTest {
 
     @Test
     fun `걷는 중이면 보지 않는다(흔들림보다 먼저)`() {
-        assertEquals(Step.WALKING, step(frame(accelSd = WatchPolicy.WALK_ACCEL_SD + 0.1f)))
-        assertEquals(Step.WALKING, step(frame(accelSd = 2f, motion = 1f), hasBase = false))
-        assertEquals(Step.COMPARE, step(frame(accelSd = WatchPolicy.WALK_ACCEL_SD)))
-        assertEquals(Step.COMPARE, step(frame(accelSd = null)))
+        assertEquals(Step.WALKING, step(frame(steps = WatchPolicy.WALK_MIN_STEPS)))
+        assertEquals(Step.WALKING, step(frame(steps = 7, motion = 1f), hasBase = false))
+        assertEquals(Step.COMPARE, step(frame(steps = WatchPolicy.WALK_MIN_STEPS - 1)))
+        assertEquals(Step.COMPARE, step(frame(steps = null)))
     }
 
     @Test
@@ -118,6 +118,15 @@ class WatchPolicyTest {
         // q와 -q는 같은 방향이다.
         val q = yaw(10.0)
         assertEquals(0f, WatchPolicy.turnDegrees(frame(orientation = q), frame(orientation = q.map { -it }.toFloatArray()))!!, 0.01f)
+    }
+
+    @Test
+    fun `움직인 뒤 자리 잡는 동안은 기준 사진을 잡지 않는다`() {
+        val f = frame()
+        assertEquals(Step.SETTLING, WatchPolicy.step(f, null, 0, 0, 10_000, settleUntilMs = 10_001))
+        assertEquals(Step.SET_BASE, WatchPolicy.step(f, null, 0, 0, 10_001, settleUntilMs = 10_001))
+        // 기준 사진이 있으면 자리 잡기와 상관없다.
+        assertEquals(Step.COMPARE, WatchPolicy.step(f, base, 0, 0, 10_000, settleUntilMs = 20_000))
     }
 
     @Test
