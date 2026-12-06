@@ -127,7 +127,10 @@ export async function describe(ctx: AgentContext): Promise<AgentResponse> {
   const soundTask = soundOn
     ? logPick(ctx, request.sound_mode as SoundMode, parsed?.tags, parsed?.existing_sounds, "describe")
     : Promise.resolve(null);
-  const questionTask = rememberAndAsk(ctx, description, scene);
+  // 흐리거나 어두워 알아볼 수 없는 사진은 쓸모없는 기억이 되므로 방문으로 저장하지 않는다.
+  const saveVisitOk = photo.photo_issue !== "blurry";
+  if (!saveVisitOk) console.log("memory visit skipped (blurry photo)");
+  const questionTask = rememberAndAsk(ctx, description, scene, saveVisitOk);
   const [pick, question] = await Promise.all([soundTask, questionTask]);
 
   const actions: AgentAction[] = [];
@@ -138,13 +141,18 @@ export async function describe(ctx: AgentContext): Promise<AgentResponse> {
 }
 
 /** 방문을 기억하고, 조건이 맞으면 기억을 잇는 질문을 만든다. 질문을 만들지 않으면 빈 문자열. 절대 throw하지 않는다. */
-async function rememberAndAsk(ctx: AgentContext, description: string, scene: SceneInfo): Promise<string> {
+async function rememberAndAsk(
+  ctx: AgentContext,
+  description: string,
+  scene: SceneInfo,
+  saveVisitOk: boolean,
+): Promise<string> {
   const { request } = ctx;
   const wantQuestion = request.detail === "full" && shouldAskQuestion(request.history) &&
     remainingMs(ctx) >= QUESTION_MIN_MS;
 
   if (!wantQuestion) {
-    runInBackground("visit", embedAndSaveVisit(ctx, scene));
+    if (saveVisitOk) runInBackground("visit", embedAndSaveVisit(ctx, scene));
     return "";
   }
 
@@ -161,8 +169,8 @@ async function rememberAndAsk(ctx: AgentContext, description: string, scene: Sce
       hits = (await withTimeout(matchMemories(ctx, embedding, { count: 6 }), MEMORY_LOOKUP_MS, []))
         .filter((m) => m.kind === "story" || new Date(m.created_at).getTime() < recentCutoff)
         .slice(0, 3);
-      runInBackground("visit", saveVisit(ctx, scene, embedding));
-    } else {
+      if (saveVisitOk) runInBackground("visit", saveVisit(ctx, scene, embedding));
+    } else if (saveVisitOk) {
       runInBackground("visit", embedAndSaveVisit(ctx, scene));
     }
     console.log(`describe memory hits=${hits.length} profile=${profile ? "yes" : "no"}`);
