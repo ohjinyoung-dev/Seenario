@@ -190,12 +190,17 @@ Deno.test("선호 모델을 맨 앞에 둔다(건너뛰는 중이 아니면)", (
   ]);
 });
 
-Deno.test("모두 건너뛰는 중이면 가장 먼저 풀리는 키×모델 하나만 부른다", () => {
-  const skips: [string, string, SkipEntry][] = MODELS.map((m) => [ALL, m, { until: NOW + 600_000, reason: "overloaded" }]);
+Deno.test("모두 일시적인 이유로 건너뛰는 중이면 평소처럼 부른다(한도 초과는 계속 뺀다)", () => {
+  const reasons = ["overloaded", "timeout", "slow", "timeout"] as const;
+  const skips: [string, string, SkipEntry][] = MODELS.map((m, i) => [ALL, m, { until: NOW + 600_000, reason: reasons[i] }]);
   skips.push(["k2", "flash-a", { until: NOW + 5_000, reason: "quota" }]);
-  // flash-a의 k2는 모델 전체 기록(10분)이 더 늦게 풀리므로, 가장 먼저 풀리는 건 10분짜리 중 첫 번째다.
-  const { plan } = planAttempts(MODELS, KEYS, status(skips), NOW, undefined, first);
-  assertEquals(plan, [{ model: "lite-a", keys: ["k1"] }]);
+  const { plan, skipped } = planAttempts(MODELS, KEYS, status(skips), NOW, undefined, first);
+  assertEquals(plan, MODELS.map((model) => ({ model, keys: model === "flash-a" ? ["k1", "k3", "k4"] : KEYS })));
+  // 로그용 skipped에는 원래 건너뛰던 것이 모두 남는다.
+  assertEquals(skipped.length, MODELS.length * KEYS.length);
+});
+
+Deno.test("한도 초과·키 오류로 모두 건너뛰는 중이면 가장 먼저 풀리는 키×모델 하나만 부른다", () => {
 
   const quotaOnly: [string, string, SkipEntry][] = [];
   for (const m of MODELS) {
