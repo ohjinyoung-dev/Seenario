@@ -760,15 +760,15 @@ class SeenarioController(
         frames.markCue()
     }
 
-    override fun onShareRequested(textOnly: Boolean) {
+    override fun onShareRequested(textOnly: Boolean, kakao: Boolean) {
         // 공유 안내 중에 도착한 응답처럼, 말하는 사이 도착한 대답도 읽지 않는다(화면 글과 "다시"로 들을 수 있다).
         voice.dropHeldReply()
         // 듣기를 시작한 순간의 묘사를 보낸다(그 사이 도착한 새 묘사가 아니라).
         val moment = momentAtListen
-        val outcome = SharePolicy.decide(moment, textOnly)
+        val outcome = SharePolicy.decide(moment, textOnly, kakao)
         Log.d(
             SHARE_TAG,
-            "share textOnly=$textOnly → ${outcome.send ?: "보내지 않음"} (photo_ok=${moment?.photoOk}, issue=${moment?.photoIssue}, " +
+            "share textOnly=$textOnly kakao=$kakao → ${outcome.send ?: "보내지 않음"} (photo_ok=${moment?.photoOk}, issue=${moment?.photoIssue}, " +
                 "latest=${moment === Session.lastMoment})",
         )
         val kind = outcome.send
@@ -788,7 +788,19 @@ class SeenarioController(
             }
             activity.lifecycleScope.launch {
                 try {
-                    if (!postcards.share(activity, moment.text, photo)) voice.speak(SharePolicy.MSG_FAILED)
+                    when (postcards.share(activity, moment.text, photo, kakao)) {
+                        PostcardSharer.Result.OPENED -> Unit
+                        PostcardSharer.Result.FAILED -> voice.speak(SharePolicy.MSG_FAILED)
+                        // 카카오톡이 없으면 알리고 공유 창을 연다. 안내가 끊기면(탭 등) 열지 않는다.
+                        PostcardSharer.Result.KAKAO_UNAVAILABLE -> voice.speakThen(SharePolicy.MSG_KAKAO_UNAVAILABLE) {
+                            if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@speakThen
+                            activity.lifecycleScope.launch {
+                                if (postcards.share(activity, moment.text, photo) != PostcardSharer.Result.OPENED) {
+                                    voice.speak(SharePolicy.MSG_FAILED)
+                                }
+                            }
+                        }
+                    }
                 } finally {
                     endSharePending(seq)
                 }

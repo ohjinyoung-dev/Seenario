@@ -34,12 +34,23 @@ enum class PostcardKind {
  */
 object SharePolicy {
 
-    fun decide(moment: Moment?, textOnly: Boolean): ShareOutcome = when {
-        moment == null -> ShareOutcome(null, MSG_NOTHING)
-        textOnly -> ShareOutcome(PostcardKind.TEXT, MSG_TEXT_ONLY)
-        moment.photoOk == false -> ShareOutcome(null, blockedMessage(moment.photoIssue))
-        moment.photoOk == true && moment.jpeg != null -> ShareOutcome(PostcardKind.PHOTO, MSG_PHOTO)
-        else -> ShareOutcome(PostcardKind.TEXT, MSG_UNCHECKED)
+    /**
+     * [kakao]("카톡으로 보내줘")여도 보낼지·무엇을 보낼지는 같고, 보낼 때 안내 끝만
+     * "보낼 앱을 골라 주세요." 대신 "카카오톡에서 보낼 친구를 골라 주세요."로 바뀐다.
+     */
+    fun decide(moment: Moment?, textOnly: Boolean, kakao: Boolean = false): ShareOutcome {
+        val outcome = when {
+            moment == null -> ShareOutcome(null, MSG_NOTHING)
+            textOnly -> ShareOutcome(PostcardKind.TEXT, MSG_TEXT_ONLY)
+            moment.photoOk == false -> ShareOutcome(null, blockedMessage(moment.photoIssue))
+            moment.photoOk == true && moment.jpeg != null -> ShareOutcome(PostcardKind.PHOTO, MSG_PHOTO)
+            else -> ShareOutcome(PostcardKind.TEXT, MSG_UNCHECKED)
+        }
+        return if (kakao && outcome.send != null) {
+            outcome.copy(message = outcome.message.replace(PICK_APP, PICK_KAKAO_FRIEND))
+        } else {
+            outcome
+        }
     }
 
     private fun blockedMessage(issue: String?): String {
@@ -59,4 +70,10 @@ object SharePolicy {
     const val MSG_TEXT_ONLY = "묘사만 엽서로 보낼게요. 보낼 앱을 골라 주세요."
     const val MSG_UNCHECKED = "이번 묘사는 사진을 확인하지 못해서 글만 엽서로 보낼게요. 보낼 앱을 골라 주세요."
     const val MSG_FAILED = "엽서를 보내지 못했어요. 다시 시도해 주세요."
+
+    /** 카카오톡을 열 수 없을 때(설치 안 됨 등). 이 안내 뒤 공유 창을 연다. */
+    const val MSG_KAKAO_UNAVAILABLE = "카카오톡을 열 수 없어요. 보낼 앱을 고르는 창을 열게요."
+
+    private const val PICK_APP = "보낼 앱을 골라 주세요."
+    private const val PICK_KAKAO_FRIEND = "카카오톡에서 보낼 친구를 골라 주세요."
 }
