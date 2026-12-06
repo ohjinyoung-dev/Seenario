@@ -55,6 +55,22 @@ export function systemPrompt(soundMode: SoundModeOrOff, hasImage: boolean, forDe
   return lines.join("\n");
 }
 
+/**
+ * 사진 검사가 blurry(흔들림·어두움·흐림)일 때 묘사 뒤에 붙이는 다시 찍기 안내.
+ * 사용자는 사진을 볼 수 없으므로 말로 알려 준다. 길게 누르면 말하지 않아도 되어 폰을 입에 댈 필요가 없다.
+ */
+export const RETAKE_NOTE =
+  "사진이 흔들리거나 어두워서 잘 안 보였어요. 폰을 앞으로 든 채 잠깐 멈추고, 화면을 길게 눌러 다시 묘사해 보세요.";
+
+/**
+ * describe의 speech. 흐린 사진이면 기억을 잇는 질문 대신 다시 찍기 안내를 붙인다
+ * (안내 뒤에 질문까지 붙으면 길고, 흐린 사진으로 기억을 이을 수도 없다). 엽서 글(description)에는 붙이지 않는다.
+ */
+export function describeSpeech(description: string, question: string, blurry: boolean): string {
+  if (blurry) return `${description} ${RETAKE_NOTE}`;
+  return question ? `${description} ${question}` : description;
+}
+
 /** describe의 speech는 엽서 글로도 쓰이므로 묘사만 담게 한다. */
 export const DESCRIBE_ONLY_RULE =
   "speech에는 사진 묘사만 넣고, 소리 모드 바꾸는 법이나 명령어 같은 앱 사용 안내는 넣지 마.";
