@@ -174,7 +174,7 @@ Personal memory (incremental SQL `supabase/sql/20261204_memory_vector.sql`): pgv
 - `expects_reply`: `speech`가 사용자에게 묻는 말(물음표)로 끝나면 `true`. 앱은 TTS를 다 읽은 뒤 알림음을 내고 한 번 더 듣는다. 없으면 `false`로 본다.
 - `description`: describe 응답에만 있다. 기억을 잇는 질문을 붙이기 전의 묘사로, 앱은 엽서 글로 쓴다. 질문이 없으면 `speech`와 같다. 앱은 없으면 `speech`를 쓴다.
 - `photo_ok` / `photo_issue`(엽서 공유용 사진 검사): describe 응답에만, 모든 모드(brief 포함)에서 묘사와 같은 Gemini 호출로 판단한다. 공유해도 되면 `photo_ok: true`. 아니면 `photo_ok: false`와 이유 코드 하나를 보낸다.
-  - 이유 코드는 `face`(알아볼 수 있는 얼굴, 뒷모습·멀리 작은 사람은 통과), `personal_info`(읽을 수 있는 개인정보), `private_place`(화장실·탈의실·진료실 등), `blurry`(흔들림·어두움·흐림)이고, 여러 개면 이 순서에서 앞의 것 하나만 보낸다. 애매하면 `false`다.
+  - 이유 코드는 `face`(주인공처럼 크게 찍혀 생김새가 또렷한 얼굴. 얼굴이 사진 높이의 약 1/10 이상이거나 사람에게 초점. 풍경 속 작은 사람은 얼굴이 보여도, 아이여도 통과. 뒷모습도 통과), `personal_info`(읽을 수 있는 개인정보), `private_place`(화장실·탈의실·진료실 등), `blurry`(흔들림·어두움·흐림)이고, 여러 개면 이 순서에서 앞의 것 하나만 보낸다. `personal_info`·`private_place`는 애매하면 `false`다(`face`는 얼굴 크기로만 판단).
   - 판단을 못 받았으면(필드 누락, 파싱 실패, `false`인데 이유 코드가 없음) 두 필드를 모두 뺀다. 앱은 필드가 없으면 "확인 못 함"으로 본다. speech·sound 응답과 `describe-scene`에는 없다. 로그에는 코드만 남긴다.
 
 #### input_type `"sound"` (소리만 고르는 요청)
