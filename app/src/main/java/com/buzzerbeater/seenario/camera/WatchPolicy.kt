@@ -49,12 +49,6 @@ object WatchPolicy {
     /** 폰을 돌렸거나 걸은 뒤 기준 사진을 잡기 전에 기다리는 시간. 카메라 밝기·초점이 맞춰지는 동안. */
     const val SETTLE_MS = 1_500L
 
-    /**
-     * 쉬기 시작하기 이만큼 전부터 쉬는 동안에 듣기 알림이 있었으면, 사용자가 말하느라 폰을 입에 댔다 내린 것으로 본다.
-     * 탭 → 알림 → 듣기 사이에 상태가 바뀌는 순서와 상관없게 넉넉히 둔다.
-     */
-    const val LISTEN_CUE_BEFORE_PAUSE_MS = 2_000L
-
     enum class Step { EXPIRED, WALKING, SHAKY, SETTLING, SET_BASE, TURNED, TOO_SOON, COMPARE }
 
     fun isExpired(startedAtMs: Long, nowMs: Long): Boolean = nowMs - startedAtMs >= MAX_DURATION_MS

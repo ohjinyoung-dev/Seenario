@@ -360,7 +360,7 @@ class WatchMonitorTest {
     }
 
     @Test
-    fun `말하는 동안(듣기 알림 있음) 폰 방향이 바뀌었으면 조용히 새 기준으로 삼는다`() {
+    fun `질문하는 동안(듣기 알림 있음) 다른 곳을 비추게 됐어도 알린다`() {
         val m = monitor()
         m.start()
         m.markSent(frame(scene = 1))
@@ -370,19 +370,29 @@ class WatchMonitorTest {
         m.pause()
         clock.ms += 20_000
         m.resume()
-        provider.update(frame(scene = 2, turned = 45.0))
+        provider.update(frame(scene = 2, turned = 166.0))
         settle()
-        provider.update(frame(scene = 2, turned = 45.0))
-        Thread.sleep(50)
+        val settled = frame(scene = 2, turned = 166.0)
+        provider.update(settled)
+        waitUntil { moves.isNotEmpty() }
+        assertSame(settled, moves.single())
+        assertTrue(changes.isEmpty())
+    }
+
+    @Test
+    fun `질문하려고 입에 댔다가 원래 방향으로 내리면 알리지 않는다`() {
+        val m = monitor()
+        m.start()
+        m.markSent(frame(scene = 1))
+        provider.markCue()
+        m.pause()
+        clock.ms += 10_000
+        m.resume()
+        val back = frame(scene = 1, turned = 12.0)
+        provider.update(back)
+        waitUntil { comparer.calls.get() > 0 }
         assertTrue(moves.isEmpty())
         assertTrue(changes.isEmpty())
-        // 그다음 돌리는 것은 알린다.
-        clock.ms += 9_000
-        provider.update(frame(scene = 3, turned = 120.0))
-        settle()
-        provider.update(frame(scene = 3, turned = 120.0))
-        waitUntil { moves.isNotEmpty() }
-        assertEquals(1, moves.size)
     }
 
     @Test
