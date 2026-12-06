@@ -426,13 +426,14 @@ class SeenarioController(
 
     /**
      * 지켜보기 모드의 휴대폰 안 장면 변화 감지(camera/, 팀원 담당). 바뀐 것 같으면 [onWatchChange],
-     * 5분이 지나면 [onWatchExpired]를 메인 스레드에서 부른다.
+     * 폰을 돌리거나 옮긴 뒤 자리를 잡으면 [onWatchMoved], 5분이 지나면 [onWatchExpired]를 메인 스레드에서 부른다.
      */
     private val watchMonitor = WatchMonitor.withEmbedder(
         activity,
         frames,
         onChange = { previous, current -> onWatchChange(previous, current) },
         onExpired = { onWatchExpired() },
+        onMoved = { current -> onWatchMoved(current) },
     )
 
     /** 진행 중인 지켜보기 요청(첫 장면 또는 변화 확인). 한 번에 하나만 보낸다. */
@@ -1193,8 +1194,9 @@ class SeenarioController(
      * speech가 빈 글이면(바뀐 게 없음) 조용히 있는다. 실패해도 알리지 않는다(다음 변화에서 다시 본다).
      * 알림은 대기 중일 때만 읽고, 대화 기록에 에이전트 말로 넣고, "다시"의 대상으로 둔다.
      * 첫 장면 문장은 모드 안내를 끊지 않도록 안내가 끝나길 기다린 뒤 읽는다.
+     * [prefix]("폰이 움직였어요.")가 있으면 앞에 붙여 한 번에 읽고 화면에 띄운다(대화 기록·"다시"에는 장면 문장만).
      */
-    private suspend fun sendWatch(previous: CameraFrame?, current: CameraFrame) {
+    private suspend fun sendWatch(previous: CameraFrame?, current: CameraFrame, prefix: String? = null) {
         val first = previous == null
         val request = AgentRequest(
             input = "",
@@ -1232,10 +1234,27 @@ class SeenarioController(
             Log.d(AGENT_TAG, "[watch] 알림 버림 (지켜보기 끝났거나 대기 중이 아님)")
             return
         }
-        Log.d(AGENT_TAG, "[watch] ${if (first) "첫 장면" else "변화"} 알림")
+        Log.d(AGENT_TAG, "[watch] ${if (prefix != null) "폰 움직임 뒤 " else ""}${if (first) "첫 장면" else "변화"} 알림")
         Session.history.add(HistoryItem.ROLE_AGENT, speech)
         lastAnswer = speech
-        show(response.display.ifBlank { speech }, speech = speech, isResponse = true)
+        val display = response.display.ifBlank { speech }
+        show(
+            if (prefix != null) "$prefix $display" else display,
+            speech = if (prefix != null) "$prefix $speech" else speech,
+            isResponse = true,
+        )
+    }
+
+    /**
+     * 폰을 돌리거나 옮긴 뒤 자리를 잡았을 때(휴대폰 안 감지가 새 기준 사진 [current]를 잡음).
+     * 보던 장면과 비교하던 요청은 의미가 없으므로 버리고, "폰이 움직였어요." + 지금 모습을 첫 장면처럼 알린다.
+     * 사람이 떠났다고 잘못 알리지 않기 위해서다. 알림 조건은 변화 알림과 같다(대기 중일 때만).
+     */
+    private fun onWatchMoved(current: CameraFrame) {
+        if (!Session.watching) return
+        cancelWatchRequest("폰 움직임")
+        watchMonitor.markSent(current)
+        watchJob = activity.lifecycleScope.launch { sendWatch(previous = null, current = current, prefix = MSG_WATCH_MOVED) }
     }
 
     /** 5분이 지나 휴대폰 안 감지가 스스로 멈췄을 때. 기본 모드로 돌아가고 알린다. */
@@ -1515,6 +1534,7 @@ class SeenarioController(
         const val MSG_WATCH_END_SHORT = "${UsageGuide.WATCH_MODE_NAME}를 마칠게요."
         const val MSG_WATCH_END = "$MSG_WATCH_END_SHORT 기본 모드로 돌아왔어요."
         const val MSG_NOT_WATCHING = "지금은 지켜보고 있지 않아요."
+        const val MSG_WATCH_MOVED = "폰이 움직였어요."
 
         /** 지켜보기 요청을 기다리는 최대 시간(서버는 8초). 늦은 변화 알림은 이미 지난 일이라 짧게 둔다. */
         const val WATCH_TIMEOUT_MS = 10_000L
