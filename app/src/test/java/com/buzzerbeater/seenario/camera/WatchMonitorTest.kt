@@ -380,6 +380,111 @@ class WatchMonitorTest {
     }
 
     @Test
+    fun `쉬는 동안 다른 곳을 향해 자리 잡았으면 이어서 볼 때 바로 알린다`() {
+        val m = monitor()
+        m.start()
+        m.markSent(frame(scene = 1))
+        m.pause()
+        clock.ms += 4_000
+        provider.update(frame(scene = 2, turned = 120.0))
+        clock.ms += 1_000
+        provider.update(frame(scene = 2, turned = 118.0))
+        clock.ms += 1_000
+        val latest = frame(scene = 2, turned = 121.0)
+        provider.update(latest)
+        Thread.sleep(50)
+        assertTrue(moves.isEmpty())
+        assertEquals(0, comparer.calls.get())
+        clock.ms += 500
+        m.resume()
+        waitUntil { moves.isNotEmpty() }
+        assertSame(latest, moves.single())
+        // 그 사진이 새 기준이다.
+        clock.ms += 9_000
+        provider.update(frame(scene = 3, turned = 121.0))
+        waitUntil { changes.isNotEmpty() }
+        assertSame(latest, changes.single().first)
+    }
+
+    @Test
+    fun `쉬는 동안 돌렸지만 아직 자리 잡는 중이면 남은 시간만 기다린다`() {
+        val m = monitor()
+        m.start()
+        m.markSent(frame(scene = 1))
+        m.pause()
+        clock.ms += 9_000
+        provider.update(frame(scene = 2, turned = 90.0))
+        clock.ms += 500
+        m.resume()
+        Thread.sleep(50)
+        assertTrue(moves.isEmpty())
+        clock.ms += 500
+        provider.update(frame(scene = 2, turned = 90.0))
+        Thread.sleep(50)
+        assertTrue(moves.isEmpty())
+        // 쉬는 동안 머물기 시작한 때부터 1.5초.
+        clock.ms += 500
+        val settled = frame(scene = 2, turned = 90.0)
+        provider.update(settled)
+        waitUntil { moves.isNotEmpty() }
+        assertSame(settled, moves.single())
+    }
+
+    @Test
+    fun `쉬는 동안 돌렸다가 원래 방향으로 돌아오면 알리지 않는다`() {
+        val m = monitor()
+        m.start()
+        m.markSent(frame(scene = 1))
+        m.pause()
+        clock.ms += 1_000
+        provider.update(frame(scene = 2, turned = 100.0))
+        clock.ms += 2_000
+        provider.update(frame(scene = 2, turned = 100.0))
+        clock.ms += 1_000
+        provider.update(frame(scene = 1, turned = 5.0))
+        clock.ms += 2_000
+        provider.update(frame(scene = 1, turned = 6.0))
+        m.resume()
+        Thread.sleep(50)
+        assertTrue(moves.isEmpty())
+    }
+
+    @Test
+    fun `쉬는 동안 자리 잡았어도 보낸 지 5초 안이면 5초까지 기다린다`() {
+        val m = monitor()
+        m.start()
+        m.markSent(frame(scene = 1))
+        m.pause()
+        clock.ms += 500
+        provider.update(frame(scene = 2, turned = 90.0))
+        clock.ms += 2_000
+        provider.update(frame(scene = 2, turned = 90.0))
+        m.resume()
+        Thread.sleep(50)
+        assertTrue(moves.isEmpty())
+        clock.ms += 2_500
+        val later = frame(scene = 2, turned = 90.0)
+        provider.update(later)
+        waitUntil { moves.isNotEmpty() }
+        assertSame(later, moves.single())
+    }
+
+    @Test
+    fun `쉬는 동안 흔들리면 자리 잡은 것으로 보지 않는다`() {
+        val m = monitor()
+        m.start()
+        m.markSent(frame(scene = 1))
+        m.pause()
+        clock.ms += 9_000
+        provider.update(frame(scene = 2, turned = 90.0))
+        clock.ms += 2_000
+        provider.update(frame(scene = 2, turned = 90.0, motion = 1.2f))
+        m.resume()
+        Thread.sleep(50)
+        assertTrue(moves.isEmpty())
+    }
+
+    @Test
     fun `질문하려고 입에 댔다가 원래 방향으로 내리면 알리지 않는다`() {
         val m = monitor()
         m.start()

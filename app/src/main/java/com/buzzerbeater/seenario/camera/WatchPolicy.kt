@@ -49,6 +49,9 @@ object WatchPolicy {
     /** 폰을 돌렸거나 걸은 뒤 기준 사진을 잡기 전에 기다리는 시간. 카메라 밝기·초점이 맞춰지는 동안. */
     const val SETTLE_MS = 1_500L
 
+    /** 쉬는 동안 폰이 한 방향에 머물러 있는지 볼 때, 처음 사진에서 이만큼(도) 안쪽이면 같은 방향으로 본다(손 떨림 5~10도). */
+    const val STILL_DEGREES = 10f
+
     enum class Step { EXPIRED, WALKING, SHAKY, SETTLING, SET_BASE, TURNED, TOO_SOON, COMPARE }
 
     fun isExpired(startedAtMs: Long, nowMs: Long): Boolean = nowMs - startedAtMs >= MAX_DURATION_MS
