@@ -113,11 +113,11 @@ class WatchMonitorTest {
     }
 
     @Test
-    fun `8초 안이거나 흔들리면 비교하지 않는다`() {
+    fun `5초 안이거나 흔들리면 비교하지 않는다`() {
         val m = monitor()
         m.start()
         m.markSent(frame(scene = 1))
-        clock.ms += 7_000
+        clock.ms += 4_000
         provider.update(frame(scene = 2))
         clock.ms += 2_000
         provider.update(frame(scene = 3, motion = 0.8f))
@@ -127,7 +127,7 @@ class WatchMonitorTest {
     }
 
     @Test
-    fun `알린 뒤 보내지 않아도 8초 동안은 다시 알리지 않는다`() {
+    fun `알린 뒤 보내지 않아도 5초 동안은 다시 알리지 않는다`() {
         val m = monitor()
         m.start()
         m.markSent(frame(scene = 1))
@@ -290,7 +290,7 @@ class WatchMonitorTest {
     }
 
     @Test
-    fun `8초 안에 돌았으면 알리지 않고 기준만 바꾼다`() {
+    fun `5초 안에 돌았으면 알리지 않고 기준만 바꾼다`() {
         val m = monitor()
         m.start()
         m.markSent(frame(scene = 1))
@@ -359,7 +359,7 @@ class WatchMonitorTest {
     }
 
     @Test
-    fun `걷다가 8초 안에 멈추면 알리지 않고 새 기준만 잡는다`() {
+    fun `걷다가 5초 안에 멈추면 알리지 않고 새 기준만 잡는다`() {
         val m = monitor()
         m.start()
         m.markSent(frame(scene = 1))
