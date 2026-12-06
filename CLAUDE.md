@@ -118,7 +118,7 @@ Runtime logs use the Logcat tag `SEENARIO` (e.g. `adb logcat -s SEENARIO`).
 
 ## Database
 
-`supabase/schema.sql` is the reference schema for `user_settings` and `memories` (both keyed to `auth.users`, RLS restricting rows to `auth.uid()`, `updated_at` trigger on `user_settings`), plus the shared read-only `sounds` catalog (ambient/music tracks; files live in the private Storage bucket `sounds`, rows point to them via `file_path`). In `sounds`, `tags` means "which situations it suits" (values from `SOUND_TAGS`), and `contains` means "which sounds are actually audible in the track". `contains` is `text[] not null default '{}'`, limited to `birds`, `wind`, `rain`, `water`, `traffic`, `people`, `music`, `insects`, `fire`, and has a GIN index `sounds_contains_idx`. The live tables were created manually in the Supabase dashboard, so this file is not applied automatically — when changing the schema, give the user incremental SQL to run rather than re-running the whole file. Anonymous sign-ins must be enabled in the Supabase project.
+`supabase/schema.sql` is the reference schema for `user_settings` and `memories` (both keyed to `auth.users`, RLS restricting rows to `auth.uid()`, `updated_at` trigger on `user_settings`), plus the shared read-only `sounds` catalog (ambient/music tracks; files live in the private Storage bucket `sounds`, rows point to them via `file_path`). In `sounds`, `tags` means "which situations it suits" (values from `SOUND_TAGS`), and `contains` means "which sounds are actually audible in the track" (kept as a record; not used when picking). `contains` is `text[] not null default '{}'`, limited to `birds`, `wind`, `rain`, `water`, `traffic`, `people`, `music`, `insects`, `fire`, and has a GIN index `sounds_contains_idx`. The live tables were created manually in the Supabase dashboard, so this file is not applied automatically — when changing the schema, give the user incremental SQL to run rather than re-running the whole file. Anonymous sign-ins must be enabled in the Supabase project.
 
 Personal memory (incremental SQL `supabase/sql/20261204_memory_vector.sql`): pgvector (`extensions` schema); `memories.kind` (`visit` | `story`, default `story`) and `memories.embedding vector(768)`; table `user_profile(user_id pk, summary ≤1000 chars, updated_at)` with own-row RLS; function `match_memories(query, match_count, min_similarity, filter_kind, since)` (`security invoker`, only `auth.uid()` rows, returns `similarity = 1 - cosine distance`). No HNSW index yet (few rows per user).
 
@@ -194,12 +194,12 @@ Personal memory (incremental SQL `supabase/sql/20261204_memory_vector.sql`): pgv
 
 - 지금 `describe-scene` 안에 있는 음원 선택 로직(`pickSound`)을 에이전트 단계에서 `supabase/functions/seenario-agent/tools/sound.ts`로 옮긴다. 이 로직은 `SOUND_TAGS` 기반으로 같은 mode의 음원 중 겹친 태그 비율(겹친 태그 수 ÷ 그 음원의 태그 수)이 가장 높은 것을 고르고, 동점이면 무작위로 고르며, 하나도 겹치지 않으면 고르지 않는다.
 - 태그 목록 `SOUND_TAGS`는 현재 `supabase/functions/_shared/sound_tags.ts`에 있다. `sounds.tags`와 Gemini 태그는 이 목록의 영문 소문자 단어만 쓴다.
-- `sounds.tags`는 "어울리는 상황"(`SOUND_TAGS`)이고, `sounds.contains`는 "음원에 실제로 들리는 소리"다. 고를 때 점수는 `tags`로 매기고, 제외는 `contains`로 판단한다.
-- 입력: `{ "mode": "ambient" | "music", "tags": SOUND_TAGS 안의 값 배열, "existing_sounds": 이미 들리는 소리 종류 배열 }`
+- `sounds.tags`는 "어울리는 상황"(`SOUND_TAGS`)이고, `sounds.contains`는 "음원에 실제로 들리는 소리"다. 고를 때 점수는 `tags`로 매긴다. `contains`는 기록으로만 두고 고르기에는 쓰지 않는다.
+- 입력: `{ "mode": "ambient" | "music", "tags": SOUND_TAGS 안의 값 배열, "existing_sounds": Gemini가 사진으로 짐작한, 주변에서 날 것 같은 소리 종류 배열 }`
   - `existing_sounds` 값은 `contains`와 같은 목록을 쓴다: `birds`, `wind`, `rain`, `water`, `traffic`, `people`, `music`, `insects`, `fire`.
 - 선택 입력 `current_sound_id`: 지금 곡이 아래 제외 규칙을 통과한 후보에 있고 점수가 최고점의 70%(`KEEP_RATIO`) 이상이면 그 곡을 그대로 고른다(동점 무작위보다 먼저). 같은 방에서 다시 묘사해도 곡이 바뀌지 않고, 장소를 옮겨 점수가 크게 떨어지면 바뀐다.
 - 출력: `{ "sound_id", "title", "url"(1시간 signed URL), "loopable" }` 또는 `null`
-- `contains`가 `existing_sounds`와 하나라도 겹치는 음원은 제외한다. 실제 주변 소리와 같은 소리를 겹쳐 틀지 않기 위해서다.
+- `existing_sounds`로는 음원을 빼지 않는다(실제 주변 소리와 겹쳐도 튼다). 예전에는 `contains`와 겹치면 뺐지만, 앱은 소리를 보내지 않아 사진만 보고 한 짐작이라 자주 틀렸다(새 사진만 보고 새소리 곡이 빠짐, 카페 스피커 쪽을 보면 배경음이 모두 빠짐). 입력 형식과 Gemini가 뽑는 값은 그대로 둔다.
 
 ## 파일 담당
 
