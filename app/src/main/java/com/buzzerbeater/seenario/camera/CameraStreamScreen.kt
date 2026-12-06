@@ -173,6 +173,7 @@ private fun CameraStream(
         // 흔들리는 순간을 피해 찍고, 사진마다 움직임을 적어 둔다(FramePick).
         val motionSensor = MotionSensor(context).also { it.start() }
         analyzer.motion = motionSensor::motion
+        analyzer.pose = motionSensor::pose
 
         providerFuture.addListener({
             val cameraProvider = providerFuture.get()
@@ -209,6 +210,7 @@ private fun CameraStream(
         onDispose {
             orientationListener.disable()
             analyzer.motion = null
+            analyzer.pose = null
             motionSensor.stop()
             analysisUseCase = null
             provider?.unbindAll()

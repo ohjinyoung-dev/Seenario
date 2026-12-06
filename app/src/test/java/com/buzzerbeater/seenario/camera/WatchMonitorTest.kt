@@ -9,6 +9,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.cos
+import kotlin.math.sin
 
 class WatchMonitorTest {
 
@@ -30,6 +32,7 @@ class WatchMonitorTest {
     private val comparer = FakeComparer()
     private val changes = CopyOnWriteArrayList<Pair<CameraFrame, CameraFrame>>()
     private val expired = AtomicInteger()
+    private val moves = CopyOnWriteArrayList<CameraFrame>()
     private var monitor: WatchMonitor? = null
 
     private fun monitor(
@@ -40,6 +43,7 @@ class WatchMonitorTest {
         comparerFactory = factory,
         onChange = { prev, cur -> changes += prev to cur },
         onExpired = { expired.incrementAndGet() },
+        onMoved = { cur -> moves += cur },
         now = { clock.ms },
         log = {},
         callbackContext = Dispatchers.Unconfined,
@@ -47,9 +51,15 @@ class WatchMonitorTest {
         tickMs = tickMs,
     ).also { monitor = it }
 
-    /** 장면 [scene]을 찍은 사진. 시각은 지금. */
-    private fun frame(scene: Int, motion: Float? = 0.1f) =
-        CameraFrame(byteArrayOf(scene.toByte()), width = 1, height = 1, timestampMs = clock.ms, motion = motion)
+    /** z축으로 [degrees]도 돈 방향(쿼터니언 w, x, y, z). */
+    private fun yaw(degrees: Double) = Math.toRadians(degrees / 2).let { floatArrayOf(cos(it).toFloat(), 0f, 0f, sin(it).toFloat()) }
+
+    /** 장면 [scene]을 찍은 사진. 시각은 지금. [turned]는 폰 방향(도), [steps]가 크면 걷는 중. */
+    private fun frame(scene: Int, motion: Float? = 0.1f, turned: Double = 0.0, steps: Int = 0) =
+        CameraFrame(
+            byteArrayOf(scene.toByte()), width = 1, height = 1, timestampMs = clock.ms, motion = motion,
+            orientation = yaw(turned), steps = steps,
+        )
 
     private fun waitUntil(condition: () -> Boolean) {
         val until = System.currentTimeMillis() + 2_000
@@ -239,5 +249,130 @@ class WatchMonitorTest {
         waitUntil { expired.get() > 0 }
         assertEquals(1, expired.get())
         assertFalse(m.isRunning)
+    }
+
+    /** 움직인 뒤 자리 잡는 시간을 넘긴다. */
+    private fun settle() {
+        clock.ms += WatchPolicy.SETTLE_MS
+    }
+
+    @Test
+    fun `폰을 돌렸으면 비교하지 않고 자리 잡은 뒤 새 기준으로 삼아 onMoved를 부른다`() {
+        val m = monitor()
+        m.start()
+        m.markSent(frame(scene = 1))
+        clock.ms += 9_000
+        provider.update(frame(scene = 2, turned = 60.0))
+        Thread.sleep(50)
+        assertTrue(moves.isEmpty())
+        // 자리 잡기 전 사진은 기준이 되지 않는다.
+        clock.ms += 500
+        provider.update(frame(scene = 2, turned = 60.0))
+        Thread.sleep(50)
+        assertTrue(moves.isEmpty())
+        settle()
+        val settled = frame(scene = 2, turned = 60.0)
+        provider.update(settled)
+        waitUntil { moves.isNotEmpty() }
+        assertSame(settled, moves.single())
+        assertEquals(0, comparer.calls.get())
+        assertTrue(changes.isEmpty())
+        // 새 기준과 같은 장면이면 조용하다.
+        clock.ms += 9_000
+        provider.update(frame(scene = 2, turned = 60.0))
+        waitUntil { comparer.calls.get() > 0 }
+        assertTrue(changes.isEmpty())
+        // 새 기준에서 장면이 바뀌면 새 기준과 비교해 알린다.
+        clock.ms += 1
+        provider.update(frame(scene = 3, turned = 60.0))
+        waitUntil { changes.isNotEmpty() }
+        assertSame(settled, changes.single().first)
+    }
+
+    @Test
+    fun `8초 안에 돌았으면 알리지 않고 기준만 바꾼다`() {
+        val m = monitor()
+        m.start()
+        m.markSent(frame(scene = 1))
+        clock.ms += 3_000
+        provider.update(frame(scene = 2, turned = 60.0))
+        settle()
+        val settled = frame(scene = 2, turned = 60.0)
+        provider.update(settled)
+        Thread.sleep(50)
+        assertTrue(moves.isEmpty())
+        clock.ms += 9_000
+        provider.update(frame(scene = 3, turned = 60.0))
+        waitUntil { changes.isNotEmpty() }
+        assertSame(settled, changes.single().first)
+    }
+
+    @Test
+    fun `쉬었다 이어 볼 때 폰 방향이 바뀌었으면 조용히 새 기준으로 삼는다`() {
+        val m = monitor()
+        m.start()
+        m.markSent(frame(scene = 1))
+        m.pause()
+        clock.ms += 20_000
+        m.resume()
+        provider.update(frame(scene = 2, turned = 45.0))
+        settle()
+        provider.update(frame(scene = 2, turned = 45.0))
+        Thread.sleep(50)
+        assertTrue(moves.isEmpty())
+        assertTrue(changes.isEmpty())
+        // 그다음 돌리는 것은 알린다.
+        clock.ms += 9_000
+        provider.update(frame(scene = 3, turned = 120.0))
+        settle()
+        provider.update(frame(scene = 3, turned = 120.0))
+        waitUntil { moves.isNotEmpty() }
+        assertEquals(1, moves.size)
+    }
+
+    @Test
+    fun `걸었으면 비교하지 않고 멈춘 뒤 자리 잡으면 새 기준으로 onMoved를 부른다`() {
+        val m = monitor()
+        m.start()
+        m.markSent(frame(scene = 1))
+        clock.ms += 1_000
+        provider.update(frame(scene = 2, steps = 6, motion = 1f))
+        clock.ms += 1_000
+        provider.update(frame(scene = 3, steps = 6))
+        clock.ms += 8_000
+        val stopped = frame(scene = 4)
+        provider.update(stopped)
+        waitUntil { moves.isNotEmpty() }
+        assertSame(stopped, moves.single())
+        assertEquals(0, comparer.calls.get())
+        // 다시 걸으면 또 알린다. 멈춘 직후 사진은 자리 잡기 전이라 기준이 되지 않는다.
+        clock.ms += 1_000
+        provider.update(frame(scene = 5, steps = 6))
+        clock.ms += 1_000
+        provider.update(frame(scene = 6))
+        Thread.sleep(50)
+        assertEquals(1, moves.size)
+        clock.ms += 8_000
+        provider.update(frame(scene = 7))
+        waitUntil { moves.size == 2 }
+        assertEquals(2, moves.size)
+    }
+
+    @Test
+    fun `걷다가 8초 안에 멈추면 알리지 않고 새 기준만 잡는다`() {
+        val m = monitor()
+        m.start()
+        m.markSent(frame(scene = 1))
+        clock.ms += 1_000
+        provider.update(frame(scene = 2, steps = 6))
+        clock.ms += 2_000
+        val stopped = frame(scene = 3)
+        provider.update(stopped)
+        Thread.sleep(50)
+        assertTrue(moves.isEmpty())
+        clock.ms += 9_000
+        provider.update(frame(scene = 4))
+        waitUntil { changes.isNotEmpty() }
+        assertSame(stopped, changes.single().first)
     }
 }

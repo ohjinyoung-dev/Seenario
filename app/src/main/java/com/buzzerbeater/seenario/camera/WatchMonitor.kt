@@ -28,6 +28,11 @@ import kotlin.coroutines.CoroutineContext
  * - [onChange]를 부른 뒤에도 앱이 [markSent]하지 않으면(바빠서 안 보냄) 기준 사진은 그대로이고, 8초 뒤 다시 비교한다.
  * - [pause] 동안(앱이 듣기·생각·말하는 중)은 사진을 보지 않고 요청도 하지 않는다. 5분이 그때 지나면 [resume] 뒤에 [onExpired]를 부른다.
  * - 절전 모드처럼 최근 사진이 1.5초보다 오래됐으면 2초마다 카메라에 사진 1장을 요청한다.
+ * - 폰이 움직였으면(20도 넘게 돌았거나 걷는 중) 비교하지 않는다(사람이 떠났다고 잘못 알리지 않게). 돌림과 걸음은 가르지 않는다.
+ *   움직임이 멈추고 카메라 밝기·초점이 맞춰지도록 1.5초 기다린 뒤의 사진을 새 기준으로 삼고 [onMoved](그 사진)를 부른다.
+ *   앱은 "폰이 움직였어요"라고 알리고 그 사진으로 지금 모습을 첫 장면처럼 알려 주면 된다.
+ *   [onMoved]도 마지막 전송 뒤 8초가 지나야 부르고, 그 전이면 조용히 기준만 바꾼다. [resume] 바로 뒤의 움직임도 조용히 넘긴다
+ *   (듣고 말하는 동안 폰을 입에 댔다가 내려놓기 때문).
  * - [comparerFactory]는 [start] 때 작업 스레드에서 부르고(모델 읽기), [stop] 때 닫는다. 만들지 못하면 로그를 남기고 [onExpired]로 끝낸다.
  * - 콜백은 [callbackContext](기본 메인 스레드)에서 부른다. 사진은 메모리에서만 다룬다.
  *
@@ -42,6 +47,7 @@ class WatchMonitor(
     private val comparerFactory: () -> SceneComparer,
     private val onChange: (previous: CameraFrame, current: CameraFrame) -> Unit,
     private val onExpired: () -> Unit,
+    private val onMoved: (current: CameraFrame) -> Unit = {},
     private val threshold: Float = WatchPolicy.SIMILARITY_THRESHOLD,
     private val now: () -> Long = SystemClock::elapsedRealtime,
     private val log: (String) -> Unit = { Log.d(TAG, it) },
@@ -58,6 +64,18 @@ class WatchMonitor(
     private var lastSentAtMs = 0L
     private var base: CameraFrame? = null
 
+    /** 폰이 움직여 기준 사진을 버렸는지. 자리를 잡으면 새 기준을 잡고 [onMoved]로 알린다. */
+    private var pendingMove = false
+
+    /** [pendingMove]를 알리지 않고 조용히 넘길지([resume] 직후였는지). */
+    private var pendingQuiet = false
+
+    /** 이 시각까지는 새 기준 사진을 잡지 않는다(움직인 뒤 카메라가 자리 잡는 중). */
+    private var settleUntilMs = 0L
+
+    /** [resume] 뒤 첫 판단에서는 방향이 바뀌어도 알리지 않는다. */
+    private var quietRebase = false
+
     val isRunning: Boolean get() = synchronized(lock) { running }
 
     /** 지켜보기를 시작한다. 이미 하는 중이면 아무것도 하지 않는다. */
@@ -69,6 +87,10 @@ class WatchMonitor(
             running = true
             paused = false
             base = null
+            pendingMove = false
+            pendingQuiet = false
+            settleUntilMs = 0L
+            quietRebase = false
             startedAtMs = now()
             lastSentAtMs = startedAtMs
             ownDispatcher = if (workerDispatcher == null) {
@@ -100,7 +122,10 @@ class WatchMonitor(
     fun pause() = synchronized(lock) { paused = true }
 
     /** 쉬던 것을 이어서 본다. */
-    fun resume() = synchronized(lock) { paused = false }
+    fun resume() = synchronized(lock) {
+        if (paused) quietRebase = true
+        paused = false
+    }
 
     /** 앱이 [frame]을 서버로 보냈다. 이제 이 사진이 기준이고, 다음 전송까지 8초를 센다. */
     fun markSent(frame: CameraFrame) = synchronized(lock) {
@@ -134,27 +159,67 @@ class WatchMonitor(
     }
 
     private fun onFrame(frame: CameraFrame, comparer: SceneComparer, scope: CoroutineScope) {
-        val previous: CameraFrame
+        var toCompare: CameraFrame? = null
+        var notify: (() -> Unit)? = null
         synchronized(lock) {
             if (!running || paused || this.scope !== scope) return
-            when (WatchPolicy.step(frame, base != null, startedAtMs, lastSentAtMs, now())) {
+            val nowMs = now()
+            val step = WatchPolicy.step(frame, base, startedAtMs, lastSentAtMs, nowMs, settleUntilMs)
+            val quiet = quietRebase
+            // 흔들리지 않는 사진으로 한 번 판단했으면 쉬고 난 뒤의 "조용히"는 끝낸다.
+            if (step != WatchPolicy.Step.WALKING && step != WatchPolicy.Step.SHAKY && step != WatchPolicy.Step.SETTLING) {
+                quietRebase = false
+            }
+            when (step) {
                 WatchPolicy.Step.EXPIRED -> {
                     expireLocked(scope)
                     return
                 }
-                WatchPolicy.Step.SHAKY, WatchPolicy.Step.TOO_SOON -> return
+                WatchPolicy.Step.WALKING -> {
+                    settleUntilMs = nowMs + WatchPolicy.SETTLE_MS
+                    if (base == null && pendingMove) return
+                    if (!pendingMove) pendingQuiet = quiet
+                    pendingMove = true
+                    base = null
+                    log("지켜보기 폰 움직임: 걸음(${frame.steps}) → 자리 잡으면 새 기준 사진")
+                    return
+                }
+                WatchPolicy.Step.SHAKY, WatchPolicy.Step.TOO_SOON, WatchPolicy.Step.SETTLING -> return
                 WatchPolicy.Step.SET_BASE -> {
                     base = frame
-                    log("지켜보기 기준 사진 정함")
+                    val moved = pendingMove
+                    pendingMove = false
+                    if (!moved) {
+                        log("지켜보기 기준 사진 정함")
+                        return
+                    }
+                    val tell = !pendingQuiet && WatchPolicy.canNotify(lastSentAtMs, nowMs)
+                    log("지켜보기 움직인 뒤 자리 잡음 → 새 기준 사진" + if (tell) "" else "(알리지 않음)")
+                    if (!tell) return
+                    lastSentAtMs = nowMs
+                    notify = { onMoved(frame) }
+                }
+                WatchPolicy.Step.TURNED -> {
+                    val degrees = WatchPolicy.turnDegrees(base!!, frame) ?: 0f
+                    base = null
+                    pendingMove = true
+                    pendingQuiet = quiet
+                    settleUntilMs = nowMs + WatchPolicy.SETTLE_MS
+                    log("지켜보기 폰 움직임: 회전 %.0f도(걸음 %s) → 자리 잡으면 새 기준 사진".format(degrees, frame.steps?.toString() ?: "모름"))
                     return
                 }
                 WatchPolicy.Step.COMPARE -> {
                     val b = base!!
                     if (frame === b || frame.timestampMs <= b.timestampMs) return
-                    previous = b
+                    toCompare = b
                 }
             }
         }
+        notify?.let { block ->
+            scope.launch(callbackContext) { block() }
+            return
+        }
+        val previous = toCompare ?: return
         val similarity = try {
             comparer.similarity(previous, frame)
         } catch (e: Exception) {
@@ -162,7 +227,15 @@ class WatchMonitor(
             return
         }
         val changed = WatchPolicy.isChanged(similarity, threshold)
-        log("지켜보기 유사도 %.3f(기준 %+.1fs)%s".format(similarity, (frame.timestampMs - previous.timestampMs) / 1000f, if (changed) " → 바뀜" else ""))
+        log(
+            "지켜보기 유사도 %.3f(기준 %+.1fs, 회전 %s, 걸음 %s)%s".format(
+                similarity,
+                (frame.timestampMs - previous.timestampMs) / 1000f,
+                WatchPolicy.turnDegrees(previous, frame)?.let { "%.0f도".format(it) } ?: "모름",
+                frame.steps?.toString() ?: "모름",
+                if (changed) " → 바뀜" else "",
+            ),
+        )
         if (!changed) return
         synchronized(lock) {
             if (!running || paused || this.scope !== scope || base !== previous) return
@@ -204,9 +277,11 @@ class WatchMonitor(
             frames: LatestFrameProvider,
             onChange: (previous: CameraFrame, current: CameraFrame) -> Unit,
             onExpired: () -> Unit,
+            onMoved: (current: CameraFrame) -> Unit = {},
         ): WatchMonitor {
             val app = context.applicationContext
-            return WatchMonitor(frames, { SceneEmbedder(app) }, onChange, onExpired)
+            return WatchMonitor(frames, { SceneEmbedder(app) }, onChange, onExpired, onMoved)
         }
     }
 }
+
