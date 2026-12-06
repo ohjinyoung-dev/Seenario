@@ -23,7 +23,13 @@ import {
   VISIT_DEDUPE_MS,
   withTimeout,
 } from "./memory.ts";
-import { briefDescribeInstruction, describeInstruction, memoryQuestionPrompt, systemPrompt } from "./prompts.ts";
+import {
+  briefDescribeInstruction,
+  describeInstruction,
+  describeSpeech,
+  memoryQuestionPrompt,
+  systemPrompt,
+} from "./prompts.ts";
 import { logPick, playAction } from "./sound_tools.ts";
 import {
   type AgentAction,
@@ -134,15 +140,16 @@ export async function describe(ctx: AgentContext): Promise<AgentResponse> {
       request.current_sound_id,
     )
     : Promise.resolve(null);
-  // 흐리거나 어두워 알아볼 수 없는 사진은 쓸모없는 기억이 되므로 방문으로 저장하지 않는다.
-  const saveVisitOk = photo.photo_issue !== "blurry";
-  if (!saveVisitOk) console.log("memory visit skipped (blurry photo)");
-  const questionTask = rememberAndAsk(ctx, description, scene, saveVisitOk);
+  // 흐리거나 어두워 알아볼 수 없는 사진은 쓸모없는 기억이 되므로 방문으로 저장하지 않고,
+  // 기억을 잇는 질문 대신 다시 찍기 안내를 붙인다(describeSpeech).
+  const blurry = photo.photo_issue === "blurry";
+  if (blurry) console.log("memory visit skipped, retake note added (blurry photo)");
+  const questionTask = rememberAndAsk(ctx, description, scene, !blurry);
   const [pick, question] = await Promise.all([soundTask, questionTask]);
 
   const actions: AgentAction[] = [];
   if (pick?.sound) actions.push(playAction(pick.sound));
-  const speech = question ? `${description} ${question}` : description;
+  const speech = describeSpeech(description, question, blurry);
   // description은 질문을 붙이기 전의 묘사. 엽서에는 질문 없이 이것만 쓴다.
   return { speech, display: speech, actions, expects_reply: endsWithQuestion(speech), description, ...photo };
 }
@@ -155,7 +162,8 @@ async function rememberAndAsk(
   saveVisitOk: boolean,
 ): Promise<string> {
   const { request } = ctx;
-  const wantQuestion = request.detail === "full" && shouldAskQuestion(request.history) &&
+  // 흐린 사진(saveVisitOk false)이면 질문도 만들지 않는다(다시 찍기 안내를 붙임).
+  const wantQuestion = saveVisitOk && request.detail === "full" && shouldAskQuestion(request.history) &&
     remainingMs(ctx) >= QUESTION_MIN_MS;
 
   if (!wantQuestion) {

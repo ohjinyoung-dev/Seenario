@@ -1,6 +1,7 @@
 package com.buzzerbeater.seenario.camera
 
 import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -13,6 +14,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * - 카메라 화면이 사라지면 비운다.
  * - 오래된 사진인지 판단이 필요하면 [CameraFrame.timestampMs](`SystemClock.elapsedRealtime()` 기준)를 보면 된다.
  * - 절전 모드에서는 카메라가 프레임을 미리 만들어 두지 않으므로 [fresh]로 받아야 한다.
+ * - 요청에 보낼 사진은 [forRequest]로 받는다. 듣기 알림 때 [markCue]를 불러 두면 그 순간 앞뒤의 덜 흔들린 사진을 쓴다
+ *   (폰을 입에 대고 말하면 말이 끝난 순간 사진이 흔들리기 때문, 규칙은 [FramePick]). 알림 순간 사진 몇 장만 잠깐 들고 있는다.
  *
  * 사용 예:
  * ```
@@ -23,8 +26,18 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class LatestFrameProvider(
     private val now: () -> Long = SystemClock::elapsedRealtime,
+    private val log: (String) -> Unit = { Log.d(TAG, it) },
 ) {
     private val frame = MutableStateFlow<CameraFrame?>(null)
+
+    /** 알림 순간 앞의 사진을 찾을 수 있게 최근 몇 장만 들고 있는다. */
+    private val recent = ArrayDeque<CameraFrame>()
+
+    /** 마지막 듣기 알림 시각. 요청에 쓰거나 [clearCue]하면 지운다. */
+    private var cueAtMs: Long? = null
+
+    /** 알림 순간 앞뒤([FramePick.inCueWindow])의 사진. */
+    private val cueFrames = mutableListOf<CameraFrame>()
 
     /** 카메라에 새 프레임을 1장 만들어 달라고 요청한다. 카메라 화면이 채우고, 사라지면 null로 비운다. */
     @Volatile
@@ -46,12 +59,84 @@ class LatestFrameProvider(
         return withTimeoutOrNull(timeoutMs) { frame.first { it != null && it !== current } } ?: frame.value
     }
 
+    /**
+     * 듣기 알림 순간(탭·이어폰 버튼·대답 듣기)을 기록한다. 이 순간 앞뒤의 사진을 다음 [forRequest]에 먼저 쓴다.
+     * 최근 사진이 없으면(절전 모드) 이때 1장 찍어 달라고 한다.
+     */
+    fun markCue() {
+        val at = now()
+        synchronized(this) {
+            cueAtMs = at
+            cueFrames.clear()
+            recent.filterTo(cueFrames) { FramePick.inCueWindow(it, at) }
+        }
+        val current = frame.value
+        if (current == null || at - current.timestampMs > FRESH_MAX_AGE_MS) requester?.invoke()
+    }
+
+    /** 알림 순간 사진을 버린다(길게 눌러 묘사처럼, 알림 없이 지금 풍경을 볼 때). */
+    @Synchronized
+    fun clearCue() {
+        cueAtMs = null
+        cueFrames.clear()
+    }
+
+    /**
+     * 요청(묘사·질문·소리)에 보낼 사진. 알림 순간 사진 중 가장 덜 흔들린 것을 먼저 쓰고,
+     * 그것이 크게 흔들렸으면 [fresh]와 비교한다([FramePick.choose]). 알림 순간 사진은 한 번 쓰면 지운다.
+     */
+    suspend fun forRequest(): CameraFrame? {
+        val at: Long?
+        val atCue: CameraFrame?
+        synchronized(this) {
+            at = cueAtMs?.takeIf { now() - it <= FramePick.CUE_VALID_MS }
+            atCue = at?.let { FramePick.bestAtCue(cueFrames.toList(), it) }
+            if (at != null) log("알림 순간 후보 ${cueFrames.size}장: " + cueFrames.joinToString { describe(it, at) })
+            cueAtMs = null
+            cueFrames.clear()
+        }
+        if (atCue != null && (atCue.motion ?: 0f) <= FramePick.BLURRY_MIN) {
+            log("사진: 알림 순간 ${describe(atCue, at!!)}")
+            return atCue
+        }
+        val later = fresh()
+        val chosen = FramePick.choose(atCue, later)
+        log(
+            when {
+                chosen == null -> "사진: 없음"
+                chosen === atCue -> "사진: 알림 순간(크게 흔들림, 지금 사진도 흔들림) ${describe(chosen, at!!)}"
+                atCue != null -> "사진: 알림 순간이 크게 흔들려 지금 사진 ${describe(chosen, now())}"
+                else -> "사진: 지금 ${describe(chosen, now())}"
+            },
+        )
+        return chosen
+    }
+
+    private fun describe(f: CameraFrame, base: Long): String =
+        "(${f.timestampMs - base}ms, 움직임 ${f.motion?.let { "%.2f".format(it) } ?: "모름"})"
+
     internal fun update(value: CameraFrame?) {
         frame.value = value
+        synchronized(this) {
+            if (value == null) {
+                recent.clear()
+                cueAtMs = null
+                cueFrames.clear()
+                return
+            }
+            recent.addLast(value)
+            while (recent.size > RECENT_FRAMES) recent.removeFirst()
+            val at = cueAtMs
+            if (at != null && FramePick.inCueWindow(value, at)) cueFrames += value
+        }
     }
 
     companion object {
         const val FRESH_MAX_AGE_MS = 1_500L
         const val FRESH_TIMEOUT_MS = 1_000L
+
+        /** 1초에 1장이므로 알림 순간 앞 1.5초를 덮기에 충분하다. */
+        const val RECENT_FRAMES = 3
+        private const val TAG = "SEENARIO_CAMERA"
     }
 }
