@@ -6,6 +6,7 @@ import {
   endsWithQuestion,
   formatMemoriesForPrompt,
   type MemoryHit,
+  normalizePlaceType,
   relativeDay,
   seasonOf,
   shouldAskQuestion,
@@ -109,4 +110,14 @@ Deno.test("fitEmbedding: 768로 자르고 길이 1로 맞춤", () => {
   assertEquals(Math.abs(norm - 1) < 1e-9, true);
   assertEquals(fitEmbedding(new Array(EMBED_DIM).fill(0)), null);
   assertEquals(toPgVector([0.5, -1]), "[0.5,-1]");
+});
+
+Deno.test("normalizePlaceType: 영문 소문자 한 단어만 남긴다", () => {
+  assertEquals(normalizePlaceType("park"), "park");
+  assertEquals(normalizePlaceType(" Beach "), "beach");
+  assertEquals(normalizePlaceType("home/office (desktop area related context, but as"), "home");
+  assertEquals(normalizePlaceType("train_station"), "train_station");
+  assertEquals(normalizePlaceType("집"), null);
+  assertEquals(normalizePlaceType(""), null);
+  assertEquals(normalizePlaceType(undefined), null);
 });

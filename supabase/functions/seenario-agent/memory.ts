@@ -173,6 +173,15 @@ async function insertMemory(ctx: AgentContext, row: Record<string, unknown>, emb
   if (error) throw new Error(`insert ${error.code ?? error.message}`);
 }
 
+/**
+ * place_type을 영문 소문자 한 단어로 정리한다. 모델이 "home/office (desk ...)"처럼 문장을 주면 첫 단어만 쓰고,
+ * 영문 단어가 없으면 null.
+ */
+export function normalizePlaceType(raw: string | undefined | null): string | null {
+  const word = raw?.trim().toLowerCase().match(/^[a-z]+(?:_[a-z]+)*/)?.[0];
+  return word ? word.slice(0, 30) : null;
+}
+
 /** 방문 저장. 30분 안에 비슷한 방문이 있으면 건너뛴다. [embedding]은 scene.summary의 임베딩. */
 export async function saveVisit(ctx: AgentContext, scene: SceneInfo, embedding: number[], now = new Date()) {
   const summary = scene.summary.trim().slice(0, MEMORY_TEXT_MAX_LENGTH);
@@ -190,7 +199,7 @@ export async function saveVisit(ctx: AgentContext, scene: SceneInfo, embedding: 
   await insertMemory(ctx, {
     kind: "visit",
     description: summary,
-    place_type: scene.placeType?.trim().slice(0, 50) || null,
+    place_type: normalizePlaceType(scene.placeType),
     mood: scene.mood?.trim().slice(0, 50) || null,
   }, embedding, now);
   console.log("memory visit saved");
