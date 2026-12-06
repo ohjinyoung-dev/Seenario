@@ -20,7 +20,14 @@ class ConversationHistory(private val maxSize: Int = DEFAULT_MAX_SIZE) {
         add(HistoryItem.ROLE_AGENT, agentText)
     }
 
-    fun snapshot(): List<HistoryItem> = items.toList()
+    /** 마지막 메시지가 에이전트 답이면 지운다(사용자가 듣지 못한 답). 지웠으면 true. */
+    fun removeLastAgentReply(): Boolean {
+        if (items.lastOrNull()?.role != HistoryItem.ROLE_AGENT) return false
+        items.removeLast()
+        return true
+    }
+
+        fun snapshot(): List<HistoryItem> = items.toList()
 
     fun clear() = items.clear()
 

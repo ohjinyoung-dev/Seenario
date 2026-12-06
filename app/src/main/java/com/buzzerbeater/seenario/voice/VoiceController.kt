@@ -90,6 +90,12 @@ class VoiceController(
     private var tapListenPending = false
     private val tapListenRunnable = Runnable { startTapListening() }
 
+    /** 듣는 중에 도착해서 듣기가 끝날 때까지 미뤄 둔 대답([speakReply]). */
+    private var heldReply: HeldReply? = null
+
+    /** 지금 읽는 안내(예: 들은 명령의 대답)가 끝나면 [heldReply]를 읽을지. */
+    private var releaseHeldAfterSpeaking = false
+
     private val permissionLauncher = activity.registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted -> onPermissionResult(granted) }
@@ -113,6 +119,8 @@ class VoiceController(
     override fun onStop(owner: LifecycleOwner) {
         mainHandler.removeCallbacks(listenAfterCueRunnable)
         cancelTapListen()
+        // 앱을 벗어나면 미뤄 둔 대답은 읽지 않는다(화면 글과 "다시"로는 남아 있다).
+        dropHeldReply()
         speech.destroy()
         tts.stop()
         releaseMediaSession()
@@ -152,11 +160,12 @@ class VoiceController(
         if (speech.isListening || tapListenPending) return
         // 질문 뒤 대답 듣기를 기다리던 중이면 그 듣기는 취소하고 탭 듣기로 바꾼다.
         mainHandler.removeCallbacks(listenAfterCueRunnable)
+        // 먼저 듣기 대기로 바꿔야, 아래에서 말을 끊을 때 미뤄 둔 대답이 읽히지 않는다.
+        tapListenPending = true
         // 말하는 중에 누르면 말을 끊는다.
         if (tts.isSpeaking) tts.stop()
         Log.d(TAG, "탭 → 알림 뒤 듣기")
         playCue()
-        tapListenPending = true
         mainHandler.postDelayed(tapListenRunnable, CUE_TO_LISTEN_MS)
     }
 
@@ -165,10 +174,16 @@ class VoiceController(
      * (예: 생각하는 중에 눌렀는데 그 사이 답이 도착함).
      */
     private fun startTapListening() {
-        tapListenPending = false
-        if (!speechAvailable || !hasPermission() || speech.isListening) return
-        if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        if (!speechAvailable || !hasPermission() || speech.isListening ||
+            !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        ) {
+            tapListenPending = false
+            releaseHeldReply()
+            return
+        }
+        // 듣기 대기 표시는 말을 끊은 뒤에 내린다(끊는 순간 미뤄 둔 대답이 읽히지 않도록).
         if (tts.isSpeaking) tts.stop()
+        tapListenPending = false
         Log.d(TAG, "듣기 시작")
         startListening()
     }
@@ -195,6 +210,52 @@ class VoiceController(
     fun speak(text: String, yieldToTalkBack: Boolean = false, listenAfter: Boolean = false) {
         mainHandler.removeCallbacks(listenAfterCueRunnable)
         tts.speak(text, yieldToTalkBack, onDone = if (listenAfter) ::listenForReply else null)
+    }
+
+    /**
+     * 에이전트(또는 대신 묘사)의 대답을 읽는다. 사용자가 듣는 중이거나 탭 알림 뒤 듣기를 기다리는 중이면
+     * 말을 끊지 않도록 바로 읽지 않고 미뤄 둔다. 미뤄 둔 대답은 듣기가 끝나면 읽는다.
+     * - 아무 말이 없거나 인식에 실패하면 바로 읽는다(실패 안내가 있으면 그 뒤에).
+     * - 들은 말이 휴대폰 명령이면 명령의 안내를 먼저 읽고 이어서 읽는다.
+     * - 그 사이 [dropHeldReply]가 불리면 읽지 않는다(새 질문, "다시", "보내줘" 등).
+     * 바로 읽기 시작했으면 true, 미뤘으면 false.
+     */
+    fun speakReply(text: String, yieldToTalkBack: Boolean = false, listenAfter: Boolean = false): Boolean {
+        if (speech.isListening || tapListenPending) {
+            Log.d(TAG, "듣는 중에 대답 도착 → 듣기가 끝난 뒤 읽음")
+            heldReply = HeldReply(text, yieldToTalkBack, listenAfter)
+            releaseHeldAfterSpeaking = false
+            return false
+        }
+        speak(text, yieldToTalkBack, listenAfter)
+        return true
+    }
+
+    /** 미뤄 둔 대답을 버린다. 버린 대답이 있었으면 true. */
+    fun dropHeldReply(): Boolean {
+        val had = heldReply != null
+        if (had) Log.d(TAG, "미뤄 둔 대답 버림")
+        heldReply = null
+        releaseHeldAfterSpeaking = false
+        return had
+    }
+
+    /**
+     * 듣기가 끝난 뒤 미뤄 둔 대답을 읽는다. 다른 안내(명령의 대답, 실패 안내)를 읽는 중이면 그 안내가 끝난 뒤 읽는다.
+     * 다시 듣기 시작했으면 그 듣기가 끝날 때까지 더 미룬다.
+     */
+    private fun releaseHeldReply() {
+        val held = heldReply ?: return
+        if (speech.isListening || tapListenPending) return
+        if (tts.isSpeaking) {
+            releaseHeldAfterSpeaking = true
+            return
+        }
+        heldReply = null
+        releaseHeldAfterSpeaking = false
+        if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        Log.d(TAG, "미뤄 둔 대답 읽기")
+        speak(held.text, held.yieldToTalkBack, held.listenAfter)
     }
 
     /**
@@ -282,10 +343,13 @@ class VoiceController(
 
     private fun onSpeakingChanged(speaking: Boolean) {
         if (speaking) {
+            // 듣는 중에 다른 안내가 시작돼 듣기가 끊기면, 미뤄 둔 대답은 그 안내 뒤에 읽는다.
+            if (speech.isListening && heldReply != null) releaseHeldAfterSpeaking = true
             speech.cancel()
             updateStatus(VoiceStatus.SPEAKING)
-        } else if (!speech.isListening) {
-            updateStatus(VoiceStatus.IDLE)
+        } else {
+            if (!speech.isListening) updateStatus(VoiceStatus.IDLE)
+            if (releaseHeldAfterSpeaking) releaseHeldReply()
         }
     }
 
@@ -299,11 +363,13 @@ class VoiceController(
         updateStatus(VoiceStatus.IDLE)
         listener.onVoiceInputRecognized()
         handleCommand(command, heard)
+        releaseHeldReply()
     }
 
     private fun onNoSpeech() {
         Log.d(TAG, "아무 말 없음, 듣기 종료")
         updateStatus(VoiceStatus.IDLE)
+        releaseHeldReply()
     }
 
     private fun onSpeechError(error: Int) {
@@ -313,6 +379,7 @@ class VoiceController(
         } else {
             tts.speak(MSG_LISTEN_FAILED)
         }
+        releaseHeldReply()
     }
 
     /** 휴대폰 명령은 바로 처리하고, 그 밖의 말([VoiceCommand.UNKNOWN])은 에이전트에 대화로 넘긴다. */
@@ -399,6 +466,8 @@ class VoiceController(
     private fun hasPermission(): Boolean =
         ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
+
+    private data class HeldReply(val text: String, val yieldToTalkBack: Boolean, val listenAfter: Boolean)
 
     private companion object {
         const val TAG = "SEENARIO_VOICE"
