@@ -13,6 +13,8 @@ import { type AgentContext, AgentError, type AgentResponse, remainingMs } from "
 export const WATCH_DEADLINE_MS = 8_000;
 /** speech 최대 길이. 넘으면 문장 끝에서 자른다. */
 export const MAX_WATCH_SPEECH = 120;
+/** 같은 말을 되풀이하지 않도록 비교 요청에 같이 보여 주는 최근 에이전트 말 수. */
+export const RECENT_WATCH_LINES = 3;
 
 const WATCH_SCHEMA = {
   type: "OBJECT",
@@ -26,6 +28,10 @@ export async function watch(ctx: AgentContext): Promise<AgentResponse> {
   const hasPrevious = !!request.previous_image;
 
   const parts: unknown[] = [{ text: watchInstruction(hasPrevious) }];
+  const recent = hasPrevious ? recentAgentLines(request.history) : [];
+  if (recent.length > 0) {
+    parts.push({ text: "최근에 이미 알려 준 말(같은 내용은 되풀이하지 마):\n" + recent.map((t) => "- " + t).join("\n") });
+  }
   if (hasPrevious) {
     parts.push({ text: "첫째 사진(아까):" }, { inline_data: { mime_type: "image/jpeg", data: request.previous_image } });
     parts.push({ text: "둘째 사진(지금):" });
@@ -50,6 +56,14 @@ export async function watch(ctx: AgentContext): Promise<AgentResponse> {
   const speech = watchSpeech(parseJsonText(text), text, hasPrevious);
   console.log(`watch model=${result.model} images=${hasPrevious ? 2 : 1} changed=${speech ? "yes" : "no"}`);
   return { speech, display: speech, actions: [], expects_reply: false };
+}
+
+/** 대화 기록에서 최근 에이전트 말 [RECENT_WATCH_LINES]개(오래된 것부터). 빈 말은 뺀다(순수 함수). */
+export function recentAgentLines(history: { role: string; text: string }[] | undefined): string[] {
+  return (history ?? [])
+    .filter((h) => h?.role === "agent" && typeof h.text === "string" && h.text.trim() !== "")
+    .map((h) => h.text.trim().replace(/\s+/g, " "))
+    .slice(-RECENT_WATCH_LINES);
 }
 
 /**

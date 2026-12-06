@@ -2,7 +2,7 @@
 import { assertEquals, assertThrows } from "jsr:@std/assert@1";
 import { parseRequest } from "./request.ts";
 import { AgentError } from "./types.ts";
-import { MAX_WATCH_SPEECH, watchSpeech } from "./watch.ts";
+import { MAX_WATCH_SPEECH, recentAgentLines, watchSpeech } from "./watch.ts";
 
 Deno.test("watchSpeech: 비교에서 변화가 없으면 말이 있어도 빈 문자열", () => {
   assertEquals(watchSpeech({ changed: false, speech: "그대로예요." }, "", true), "");
@@ -31,6 +31,20 @@ Deno.test("watchSpeech: 너무 길면 문장 끝에서 자른다", () => {
   assertEquals(out.length <= MAX_WATCH_SPEECH, true);
   assertEquals(out.endsWith("."), true);
   assertEquals(out.startsWith(first), true);
+});
+
+Deno.test("recentAgentLines: 최근 에이전트 말 3개만, 사용자 말과 빈 말은 뺀다", () => {
+  const history = [
+    { role: "agent", text: "첫째" },
+    { role: "user", text: "묘사해줘" },
+    { role: "agent", text: "둘째" },
+    { role: "agent", text: "  " },
+    { role: "agent", text: "셋째  문장" },
+    { role: "agent", text: "넷째" },
+  ];
+  assertEquals(recentAgentLines(history), ["둘째", "셋째 문장", "넷째"]);
+  assertEquals(recentAgentLines([]), []);
+  assertEquals(recentAgentLines(undefined), []);
 });
 
 const base = { input_type: "watch", image: "abc" };

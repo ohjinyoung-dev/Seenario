@@ -32,8 +32,8 @@ class WatchPolicyTest {
     ) = WatchPolicy.step(frame, if (hasBase) base else null, startedAtMs, lastSentAtMs, nowMs)
 
     @Test
-    fun `가만하고 8초가 지났으면 비교한다`() {
-        assertEquals(Step.COMPARE, step(lastSentAtMs = 2_000, nowMs = 10_000))
+    fun `가만하고 5초가 지났으면 비교한다`() {
+        assertEquals(Step.COMPARE, step(lastSentAtMs = 5_000, nowMs = 10_000))
     }
 
     @Test
@@ -48,9 +48,10 @@ class WatchPolicyTest {
     }
 
     @Test
-    fun `마지막 전송 뒤 8초가 안 지났으면 비교하지 않는다`() {
-        assertEquals(Step.TOO_SOON, step(lastSentAtMs = 2_001, nowMs = 10_000))
-        assertEquals(Step.COMPARE, step(lastSentAtMs = 2_000, nowMs = 10_000))
+    fun `마지막 전송 뒤 5초가 안 지났으면 비교하지 않는다`() {
+        assertEquals(Step.TOO_SOON, step(lastSentAtMs = 5_001, nowMs = 10_000))
+        assertEquals(Step.COMPARE, step(lastSentAtMs = 5_000, nowMs = 10_000))
+        assertEquals(5_000L, WatchPolicy.MIN_SEND_INTERVAL_MS)
     }
 
     @Test
@@ -100,7 +101,7 @@ class WatchPolicyTest {
     }
 
     @Test
-    fun `방향 바뀜은 8초 안이어도 먼저 본다`() {
+    fun `방향 바뀜은 5초 안이어도 먼저 본다`() {
         assertEquals(Step.TURNED, step(frame(orientation = yaw(40.0)), lastSentAtMs = 9_000, nowMs = 10_000))
     }
 
@@ -130,8 +131,8 @@ class WatchPolicyTest {
     }
 
     @Test
-    fun `8초가 지나야 다시 알릴 수 있다`() {
-        assertFalse(WatchPolicy.canNotify(2_001, 10_000))
-        assertTrue(WatchPolicy.canNotify(2_000, 10_000))
+    fun `5초가 지나야 다시 알릴 수 있다`() {
+        assertFalse(WatchPolicy.canNotify(5_001, 10_000))
+        assertTrue(WatchPolicy.canNotify(5_000, 10_000))
     }
 }
