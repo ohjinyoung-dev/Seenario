@@ -1,7 +1,9 @@
 // 소리 고르기 도구: 장면 태그로 sounds 테이블에서 음원 하나를 고른다.
 // - 같은 mode이고 is_active인 음원만 후보로 본다.
-// - contains(음원에 실제로 들리는 소리)가 existing_sounds(지금 주변에서 들리는 소리)와 하나라도 겹치면 뺀다.
-//   실제 주변 소리와 같은 소리를 겹쳐 틀지 않기 위해서다.
+// - existing_sounds(Gemini가 사진만 보고 짐작한, 주변에서 날 것 같은 소리)로는 빼지 않는다.
+//   예전에는 contains와 겹치면 뺐지만, 사진으로 한 짐작이라 자주 틀렸다
+//   (새 사진만 보고 새소리 곡이 빠짐, 카페 스피커 쪽을 보면 음악이 날 것 같다고 해서 배경음이 모두 빠짐).
+//   실제 주변 소리와 겹쳐도 장면에 어울리는 소리를 트는 쪽을 택했다. 입력 형식은 그대로 둔다.
 // - 장소가 반대인 음원은 뺀다. 장면 태그에 indoor가 있으면 tags에 outdoor가 있는 음원을,
 //   outdoor가 있으면 indoor가 있는 음원을 후보에서 제외한다. 둘 다 있으면 장소로는 빼지 않는다.
 // - 점수 = 겹친 태그 수 ÷ √(그 음원의 태그 수). 태그를 많이 단 음원이 늘 이기지 않으면서도,
@@ -27,7 +29,10 @@ export type SoundPickInput = {
   mode: "off" | "ambient" | "music";
   /** 어울리는 상황 태그(SOUND_TAGS 값). */
   tags: readonly string[];
-  /** 지금 주변에서 실제로 들리는 소리 종류(sounds.contains와 같은 목록). */
+  /**
+   * Gemini가 사진으로 짐작한, 주변에서 날 것 같은 소리 종류(sounds.contains와 같은 목록).
+   * 곡 고르기에는 쓰지 않는다(위 설명). 로그와 나중을 위해 입력에는 남겨 둔다.
+   */
   existing_sounds: readonly string[];
   /** 앱이 지금 틀고 있는 곡의 sound_id(선택). 새 장면에도 어울리면 이 곡을 그대로 고른다. */
   current_sound_id?: string;
@@ -76,11 +81,9 @@ export function chooseSound(
   if (input.mode === "off") return null;
   const wanted = new Set<string>(normalizeTags(input.tags));
   if (wanted.size === 0) return null;
-  const existing = new Set(input.existing_sounds.map((s) => s.trim().toLowerCase()));
   const opposite = oppositePlaceTags(wanted);
 
   const scored = rows
-    .filter((r) => !(r.contains ?? []).some((c) => existing.has(c)))
     .filter((r) => !(r.tags ?? []).some((t) => opposite.includes(t)))
     .map((r) => ({ r, ...score(r, wanted) }))
     .filter((s) => s.overlap > 0 && s.score >= MIN_SCORE);

@@ -45,16 +45,16 @@ Deno.test("mode가 off면 null (DB를 건드리지 않음)", async () => {
   assertEquals(chooseSound([forestEvening], { mode: "off", tags: ["forest", "calm"], existing_sounds: [] }, first), null);
 });
 
-Deno.test("새소리가 들리면(existing_sounds: birds) 숲 새소리 음원은 빠진다", () => {
+Deno.test("사진을 보고 새소리가 날 것 같다고 판단해도(existing_sounds: birds) 숲 새소리 곡을 고른다", () => {
   const input = { mode: "ambient" as const, tags: ["forest", "evening", "calm"], existing_sounds: ["birds"] };
-  // 숲 음원이 점수는 가장 높지만 birds가 겹쳐서 빠지고, 파도 소리(calm)가 골라진다.
-  assertEquals(chooseSound([forestEvening, oceanWaves], input, first)?.id, "ocean");
-  // 숲 음원만 있으면 아무것도 고르지 않는다.
-  assertEquals(chooseSound([forestEvening], input, first), null);
+  // 숲 음원의 contains에 birds가 있어도 빼지 않고, 점수가 가장 높은 숲 음원을 고른다.
+  assertEquals(chooseSound([forestEvening, oceanWaves], input, first)?.id, "forest");
+  assertEquals(chooseSound([forestEvening], input, first)?.id, "forest");
 });
 
-Deno.test("빗소리가 들려도(existing_sounds: rain) 사티(music)는 남는다", () => {
-  const input = { mode: "music" as const, tags: ["rain", "calm"], existing_sounds: ["rain"] };
+Deno.test("카페 스피커 사진이라 음악이 날 것 같다고 판단해도(existing_sounds: music) 배경음을 고른다", () => {
+  // 배경음 곡은 모두 contains에 music이 있어서, 예전에는 하나도 고르지 못했다.
+  const input = { mode: "music" as const, tags: ["rain", "calm"], existing_sounds: ["music", "people"] };
   assertEquals(chooseSound([satie], input, first)?.id, "satie");
 });
 
@@ -191,9 +191,9 @@ Deno.test("지금 곡이 최고점의 70% 이상이면 지금 곡을 그대로 �
   assertEquals(chooseSound([oceanWaves, forestEvening], { ...calmOnly, current_sound_id: "forest" }, first)?.id, "forest");
 });
 
-Deno.test("지금 곡이 후보에서 빠지면(existing_sounds 겹침, 다른 mode) 유지하지 않는다", () => {
+Deno.test("지금 곡은 existing_sounds와 겹쳐도 유지하고, 후보에 없으면(다른 mode) 유지하지 않는다", () => {
   const input = { mode: "ambient" as const, tags: ["calm"], existing_sounds: ["birds"], current_sound_id: "forest" };
-  assertEquals(chooseSound([forestEvening, oceanWaves], input, first)?.id, "ocean");
+  assertEquals(chooseSound([oceanWaves, forestEvening], input, first)?.id, "forest");
   // 후보 목록에 없는 곡(예: 음악 모드 곡)이면 평소처럼 고른다.
   const other = { mode: "ambient" as const, tags: ["calm"], existing_sounds: [], current_sound_id: "satie" };
   assertEquals(chooseSound([forestEvening, oceanWaves], other, first)?.id, "forest");
