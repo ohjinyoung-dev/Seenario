@@ -1075,7 +1075,7 @@ class SeenarioController(
 
     /** 생각하는 중인 요청을 버린다(뒤로가기). 끼어들기와 달리 앞 말을 대화 기록에 넣지 않는다. */
     private fun cancelThinking() {
-        if (!thinking && agentJob == null && fallbackInput == null) return
+        if (!thinking && agentJob?.isActive != true && fallbackInput == null) return
         Log.d(AGENT_TAG, "뒤로가기 → 생각하는 중인 요청 취소")
         agentJob?.cancel()
         agentJob = null
