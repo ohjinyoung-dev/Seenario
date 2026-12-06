@@ -259,6 +259,18 @@ class VoiceController(
     }
 
     /**
+     * 하던 일을 모두 멈춘다(뒤로가기). 읽던 말을 끊고, 듣기와 탭·대답 듣기 대기를 취소하고, 미뤄 둔 대답을 버린다.
+     */
+    fun stopAll() {
+        mainHandler.removeCallbacks(listenAfterCueRunnable)
+        cancelTapListen()
+        dropHeldReply()
+        speech.cancel()
+        tts.stop()
+        updateStatus(VoiceStatus.IDLE)
+    }
+
+    /**
      * [text]를 끝까지 읽은 뒤 [then]을 부른다(예: 안내를 마치고 공유 창 열기). 중간에 끊기면 부르지 않는다.
      * TTS를 쓸 수 없는 기기에서는 읽지 못하므로 바로 부른다.
      */

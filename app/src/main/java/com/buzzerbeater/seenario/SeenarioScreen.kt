@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
@@ -24,6 +25,7 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -114,6 +116,7 @@ import com.buzzerbeater.seenario.sound.SoundModeSwipe
 import com.buzzerbeater.seenario.sound.SoundPlayer
 import com.buzzerbeater.seenario.sound.SoundRequester
 import com.buzzerbeater.seenario.voice.TalkBackSpeechMonitor
+import com.buzzerbeater.seenario.voice.BackExit
 import com.buzzerbeater.seenario.voice.DataStoreGuideFamiliarityStorage
 import com.buzzerbeater.seenario.voice.GuideCounts
 import com.buzzerbeater.seenario.voice.GuideFamiliarity
@@ -151,6 +154,12 @@ private const val SWIPE_VIBRATION_MS = 60L
 
 /** 듣기 직전 알림(알림음과 함께)의 진동 길이(길게 누르기와 가로 밀기 사이). */
 private const val LISTEN_VIBRATION_MS = 100L
+
+/** 앱을 끌 때 진동 길이. 듣기 알림(0.1초)과 헷갈리지 않게 길게. */
+private const val EXIT_VIBRATION_MS = 300L
+
+/** TalkBack + 버튼에서 "씨나리오가 종료돼요."를 다 읽기를 기다리는 최대 시간. */
+private const val EXIT_SPEECH_WAIT_MS = 2_000L
 
 /** 손가락이 이 안에서만 움직이면 탭이나 길게 누르기로 본다(손 떨림 허용, 손끝 너비 정도). */
 private val TAP_TOLERANCE = 32.dp
@@ -397,6 +406,15 @@ class SeenarioController(
     /** 생각하는 중인 요청의 사용자 말. 새 말로 취소되면 대화 기록에 넣는다. */
     private var pendingInput: String? = null
     private var fallbackWatchdog: Job? = null
+
+    /** 뒤로가기로 끄는 규칙(TalkBack + 버튼은 한 번, 그 밖은 3초 안에 두 번). */
+    private val backExit = BackExit()
+
+    /** 끄는 중이면 true. 이때 오는 뒤로가기는 무시한다. */
+    private var exiting = false
+
+    /** 끄기를 마쳤으면(finish 요청) true. onDestroy에서 프로세스까지 끝낸다. */
+    private var exitFinished = false
     private var requestingPermissions = false
     private var permanentlyDenied = false
 
@@ -425,6 +443,7 @@ class SeenarioController(
         duckWhileSpeaking()
         dimWhilePowerSave()
         countConversations()
+        activity.onBackPressedDispatcher.addCallback(activity) { onBackPressed() }
         // 지난번에 공유한 엽서 파일은 앱을 켤 때 지운다(받는 앱이 다 읽었을 시간이 지났으므로).
         activity.lifecycleScope.launch { postcards.clear() }
     }
@@ -433,7 +452,11 @@ class SeenarioController(
     private fun countConversations() {
         activity.lifecycleScope.launch {
             snapshotFlow { status }.distinctUntilChanged().collect {
-                if (it == SeenarioStatus.LISTENING || it == SeenarioStatus.THINKING) conversationCount++
+                if (it == SeenarioStatus.LISTENING || it == SeenarioStatus.THINKING) {
+                    conversationCount++
+                    // 탭·이어폰 버튼·말로 다른 일을 시작하면 뒤로가기 두 번째를 기다리지 않는다.
+                    backExit.reset()
+                }
             }
         }
     }
@@ -477,6 +500,59 @@ class SeenarioController(
     override fun onDestroy(owner: LifecycleOwner) {
         player.release()
         talkBackMonitor.release()
+        if (exitFinished) {
+            // 시작 안내·기본 모드 시작 같은 규칙은 "프로세스가 새로 뜨면 앱을 다시 켠 것"으로 본다.
+            // 뒤로가기로 끈 뒤 다시 켰을 때 처음 켠 것처럼 시작하도록, 다른 onDestroy가 끝난 뒤 프로세스를 끝낸다.
+            Handler(Looper.getMainLooper()).post { Process.killProcess(Process.myPid()) }
+        }
+    }
+
+    /**
+     * 뒤로가기(버튼, 제스처, TalkBack 제스처 모두 여기로 온다). 하던 일(말하기, 듣기, 생각하기)을 모두 멈춘다.
+     * - TalkBack + 버튼 내비게이션: 진동 + "씨나리오가 종료돼요."를 읽고 끈다.
+     * - 그 밖: 첫 번째는 "한 번 더 누르면 씨나리오가 종료돼요.", [BackExit.WINDOW_MS] 안에 두 번째면 진동 후 바로 끈다.
+     *   잘못 눌렀으면 "다시"(말하던 답), 다시 탭(듣기), 다시 요청(생각하던 묘사·질문)으로 이어 가면 된다.
+     * 배경음·환경음은 하던 일로 보지 않아 첫 번째에서는 그대로 두고, 끌 때 멈춘다.
+     */
+    private fun onBackPressed() {
+        if (exiting) return
+        val singlePress = BackExit.singlePress(talkBackOn, navigationMode())
+        val action = backExit.onBack(SystemClock.elapsedRealtime(), singlePress)
+        Log.d(TAG, "뒤로가기 → $action (TalkBack ${if (talkBackOn) "켜짐" else "꺼짐"}, 한 번에 끄기=$singlePress)")
+        voice.stopAll()
+        cancelThinking()
+        when (action) {
+            BackExit.Action.WARN -> show(BackExit.MSG_WARN)
+            BackExit.Action.EXIT -> exitApp(announce = singlePress)
+        }
+    }
+
+    /** 휴대폰의 내비게이션 방식(0: 버튼 3개, 1: 버튼 2개, 2: 제스처). 읽지 못하면 null. */
+    private fun navigationMode(): Int? =
+        Settings.Secure.getInt(activity.contentResolver, NAVIGATION_MODE_SETTING, -1).takeIf { it >= 0 }
+
+    /** 진동하고 끈다. [announce]면 "씨나리오가 종료돼요."를 다 읽은 뒤(최대 [EXIT_SPEECH_WAIT_MS]) 끈다. */
+    private fun exitApp(announce: Boolean) {
+        exiting = true
+        vibrate(EXIT_VIBRATION_MS)
+        cancelSoundRequest("앱 종료")
+        player.stop(fade = false, reason = "앱 종료")
+        if (!announce) {
+            finishApp()
+            return
+        }
+        voice.speakThen(BackExit.MSG_EXIT) { finishApp() }
+        activity.lifecycleScope.launch {
+            delay(EXIT_SPEECH_WAIT_MS)
+            finishApp()
+        }
+    }
+
+    private fun finishApp() {
+        if (exitFinished) return
+        exitFinished = true
+        Log.d(TAG, "앱 종료")
+        activity.finishAndRemoveTask()
     }
 
     /**
@@ -565,6 +641,7 @@ class SeenarioController(
             Log.d(TAG, "스와이프 무시: 듣는 중")
             return
         }
+        backExit.reset()
         vibrate(SWIPE_VIBRATION_MS)
         val next = SoundModeSwipe.next(SoundModeSwipe.Mode(Session.soundMode, Session.emotional))
         Log.d(TAG, "스와이프 → ${next.soundMode.wire}${if (next.emotional) " (감성)" else ""}")
@@ -580,6 +657,7 @@ class SeenarioController(
             Log.d(TAG, "세로 스와이프 무시: 듣는 중")
             return
         }
+        backExit.reset()
         vibrate(SWIPE_VIBRATION_MS)
         onUsageRequested()
     }
@@ -995,6 +1073,15 @@ class SeenarioController(
         if (previous != null) Session.history.add(HistoryItem.ROLE_USER, previous)
     }
 
+    /** 생각하는 중인 요청을 버린다(뒤로가기). 끼어들기와 달리 앞 말을 대화 기록에 넣지 않는다. */
+    private fun cancelThinking() {
+        if (!thinking && agentJob == null && fallbackInput == null) return
+        Log.d(AGENT_TAG, "뒤로가기 → 생각하는 중인 요청 취소")
+        agentJob?.cancel()
+        agentJob = null
+        finishFallback()
+    }
+
     private fun failAgent() {
         thinking = false
         pendingInput = null
@@ -1197,6 +1284,9 @@ class SeenarioController(
         /** 에이전트 응답과 대신하는 describe-scene 묘사를 합쳐 기다리는 최대 시간. */
         const val AGENT_TIMEOUT_MS = 20_000L
         const val SPEECH_WAIT_MS = 15_000L
+
+        /** 내비게이션 방식 설정 이름(공개 API는 아니지만 삼성·구글 기기에 있음). */
+        const val NAVIGATION_MODE_SETTING = "navigation_mode"
 
         /** 절전 모드의 화면 밝기(0~1). 0은 기기에 따라 화면을 완전히 끌 수 있어 조금 남긴다. */
         const val MIN_BRIGHTNESS = 0.01f
