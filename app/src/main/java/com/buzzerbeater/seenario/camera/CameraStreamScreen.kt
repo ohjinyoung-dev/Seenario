@@ -7,10 +7,12 @@ import android.net.Uri
 import android.provider.Settings
 import android.util.Log
 import android.util.Range
+import android.view.OrientationEventListener
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -157,6 +159,17 @@ private fun CameraStream(
         val executor = Executors.newSingleThreadExecutor()
         val providerFuture = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null
+        var analysisUseCase: ImageAnalysis? = null
+        var lastRotation: Int? = null
+        // 화면은 세로 고정이라, 폰을 든 방향을 따로 감지해 사진만 바로 세운다(CameraOrientation).
+        val orientationListener = object : OrientationEventListener(context) {
+            override fun onOrientationChanged(degrees: Int) {
+                val rotation = CameraOrientation.surfaceRotation(degrees) ?: return
+                lastRotation = rotation
+                analysisUseCase?.let { if (it.targetRotation != rotation) it.targetRotation = rotation }
+            }
+        }
+        if (orientationListener.canDetectOrientation()) orientationListener.enable()
 
         providerFuture.addListener({
             val cameraProvider = providerFuture.get()
@@ -165,7 +178,9 @@ private fun CameraStream(
             val fps = lowFrameRate(cameraProvider)
             val analysis = FrameStreamAnalyzer.buildUseCase(powerSave, fps).also {
                 it.setAnalyzer(executor, analyzer)
+                lastRotation?.let { rotation -> it.targetRotation = rotation }
             }
+            analysisUseCase = analysis
             // 절전 모드에서는 미리보기 없이 분석만 묶는다.
             val useCases = if (powerSave) {
                 arrayOf(analysis)
@@ -189,6 +204,8 @@ private fun CameraStream(
         }, ContextCompat.getMainExecutor(context))
 
         onDispose {
+            orientationListener.disable()
+            analysisUseCase = null
             provider?.unbindAll()
             executor.shutdown()
             latestFrames?.requester = null
