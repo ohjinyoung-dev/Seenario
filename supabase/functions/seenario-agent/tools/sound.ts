@@ -8,12 +8,17 @@
 //   태그가 적은 음원이 한두 개만 겹쳐서 쉽게 이기지 않도록 완만하게 나눈다.
 //   가장 높은 점수끼리 동점이면 무작위로 고른다.
 // - 겹친 태그가 없거나 점수가 MIN_SCORE보다 낮으면 고르지 않는다(null).
+// - current_sound_id(앱이 지금 틀고 있는 곡)가 위 규칙을 통과한 후보에 있고 점수가 최고점의 KEEP_RATIO 이상이면
+//   그 곡을 그대로 고른다. 같은 방에서 묘사를 다시 해도 곡이 바뀌지 않게 하고, 장소가 확 바뀌면 바뀌게 한다.
 
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
 import { normalizeTags, type SoundTag } from "../../_shared/sound_tags.ts";
 
 /** 이 점수보다 낮으면 고르지 않는다. 0이면 태그가 하나라도 겹치면 된다. */
 export const MIN_SCORE = 0;
+
+/** 지금 곡의 점수가 최고점의 이 비율 이상이면 지금 곡을 유지한다. */
+export const KEEP_RATIO = 0.7;
 
 const SOUND_BUCKET = "sounds";
 const SOUND_URL_EXPIRES_SEC = 60 * 60; // 재생 URL 유효 시간(1시간)
@@ -24,6 +29,8 @@ export type SoundPickInput = {
   tags: readonly string[];
   /** 지금 주변에서 실제로 들리는 소리 종류(sounds.contains와 같은 목록). */
   existing_sounds: readonly string[];
+  /** 앱이 지금 틀고 있는 곡의 sound_id(선택). 새 장면에도 어울리면 이 곡을 그대로 고른다. */
+  current_sound_id?: string;
 };
 
 export type SoundPick = { sound_id: string; title: string; url: string; loopable: boolean };
@@ -80,6 +87,8 @@ export function chooseSound(
   if (scored.length === 0) return null;
 
   const best = Math.max(...scored.map((s) => s.score));
+  const current = input.current_sound_id ? scored.find((s) => s.r.id === input.current_sound_id) : undefined;
+  if (current && current.score >= best * KEEP_RATIO) return current.r;
   const top = scored.filter((s) => s.score === best);
   return top[Math.floor(random() * top.length)].r;
 }

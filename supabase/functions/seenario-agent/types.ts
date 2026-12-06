@@ -17,6 +17,8 @@ export type AgentRequest = {
   sound_mode: SoundModeOrOff;
   /** 없거나 모르는 값이면 full. */
   detail: Detail;
+  /** 앱이 지금 틀고 있는 곡의 sound_id(선택). describe에서 새 장면에도 어울리면 그 곡을 유지한다. */
+  current_sound_id?: string;
 };
 
 export type AgentAction = {

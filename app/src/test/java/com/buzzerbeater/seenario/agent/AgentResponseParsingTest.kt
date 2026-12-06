@@ -130,6 +130,15 @@ class AgentResponseParsingTest {
     }
 
     @Test
+    fun encode_request_currentSoundId() {
+        val playing = AgentRequest(input = "묘사해줘", inputType = InputType.DESCRIBE, currentSoundId = "forest")
+        assertEquals("forest", Json.parseToJsonElement(AgentJson.encodeRequest(playing)).jsonObject.string("current_sound_id"))
+        // 틀고 있는 곡이 없으면 필드를 아예 보내지 않는다.
+        val silent = AgentRequest(input = "묘사해줘", inputType = InputType.DESCRIBE)
+        assertFalse(Json.parseToJsonElement(AgentJson.encodeRequest(silent)).jsonObject.containsKey("current_sound_id"))
+    }
+
+    @Test
     fun soundMode_fromWire() {
         assertEquals(SoundMode.AMBIENT, SoundMode.fromWire("ambient"))
         assertEquals(SoundMode.MUSIC, SoundMode.fromWire("music"))

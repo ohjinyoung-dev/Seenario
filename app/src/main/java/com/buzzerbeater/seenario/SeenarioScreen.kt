@@ -937,6 +937,7 @@ class SeenarioController(
                 history = Session.history.snapshot(),
                 soundMode = Session.soundMode,
                 detail = if (Session.brief) Detail.BRIEF else Detail.FULL,
+                currentSoundId = player.activeSoundId,
             )
             if (BuildConfig.DEBUG) {
                 // 사진은 포함 여부와 크기만 남긴다.
@@ -944,7 +945,7 @@ class SeenarioController(
                 Log.d(
                     AGENT_TAG,
                     "request input_type=${type.wire}, sound_mode=${request.soundMode.wire}, detail=${request.detail.wire}, " +
-                        "history=${request.history.size}, image=$image, power_save=$powerSave",
+                        "history=${request.history.size}, image=$image, power_save=$powerSave, current_sound=${request.currentSoundId != null}",
                 )
             }
             val response = try {

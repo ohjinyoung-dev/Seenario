@@ -178,3 +178,23 @@ Deno.test("겹치는 태그가 없으면 null", () => {
   const input = { mode: "ambient" as const, tags: ["city", "busy"], existing_sounds: [] };
   assertEquals(chooseSound([forestEvening, oceanWaves], input, first), null);
 });
+
+Deno.test("지금 곡이 최고점의 70% 이상이면 지금 곡을 그대로 고른다", () => {
+  // 숲: 2/√3 ≈ 1.15(최고점), 파도: 1/√3 ≈ 0.58(50%)
+  const forestCalm = { mode: "ambient" as const, tags: ["forest", "calm"], existing_sounds: [] };
+  // 파도는 최고점의 50%라서 유지하지 않고 숲으로 바꾼다.
+  assertEquals(chooseSound([forestEvening, oceanWaves], { ...forestCalm, current_sound_id: "ocean" }, first)?.id, "forest");
+
+  // 둘 다 calm 하나만 겹쳐 동점이면, 무작위 대신 지금 곡(파도)을 유지한다.
+  const calmOnly = { mode: "ambient" as const, tags: ["calm"], existing_sounds: [] };
+  assertEquals(chooseSound([forestEvening, oceanWaves], { ...calmOnly, current_sound_id: "ocean" }, first)?.id, "ocean");
+  assertEquals(chooseSound([oceanWaves, forestEvening], { ...calmOnly, current_sound_id: "forest" }, first)?.id, "forest");
+});
+
+Deno.test("지금 곡이 후보에서 빠지면(existing_sounds 겹침, 다른 mode) 유지하지 않는다", () => {
+  const input = { mode: "ambient" as const, tags: ["calm"], existing_sounds: ["birds"], current_sound_id: "forest" };
+  assertEquals(chooseSound([forestEvening, oceanWaves], input, first)?.id, "ocean");
+  // 후보 목록에 없는 곡(예: 음악 모드 곡)이면 평소처럼 고른다.
+  const other = { mode: "ambient" as const, tags: ["calm"], existing_sounds: [], current_sound_id: "satie" };
+  assertEquals(chooseSound([forestEvening, oceanWaves], other, first)?.id, "forest");
+});

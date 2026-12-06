@@ -125,7 +125,14 @@ export async function describe(ctx: AgentContext): Promise<AgentResponse> {
 
   // 곡 고르기와 기억 단계는 서로 기다릴 필요가 없어서 함께 돌린다.
   const soundTask = soundOn
-    ? logPick(ctx, request.sound_mode as SoundMode, parsed?.tags, parsed?.existing_sounds, "describe")
+    ? logPick(
+      ctx,
+      request.sound_mode as SoundMode,
+      parsed?.tags,
+      parsed?.existing_sounds,
+      "describe",
+      request.current_sound_id,
+    )
     : Promise.resolve(null);
   // 흐리거나 어두워 알아볼 수 없는 사진은 쓸모없는 기억이 되므로 방문으로 저장하지 않는다.
   const saveVisitOk = photo.photo_issue !== "blurry";
