@@ -105,15 +105,27 @@ class LatestFrameProviderTest {
     }
 
     @Test
-    fun `알림 순간 사진이 모두 흔들렸으면 덜 흔들린 지금 사진을 쓴다`() = runBlocking {
+    fun `알림 순간 사진이 크게 흔들렸으면 흔들리지 않은 지금 사진을 쓴다`() = runBlocking {
         val clock = Clock(10_000)
         val p = provider(clock)
-        p.update(frame(9_600, motion = 1.0f))
+        p.update(frame(9_600, motion = 1.5f))
         p.markCue()
         clock.ms = 16_000
         val now = frame(15_800, motion = 0.1f)
         p.update(now)
         assertSame(now, p.forRequest())
+    }
+
+    @Test
+    fun `알림 순간 사진이 조금 흔들렸으면 입 근처의 가만한 사진보다 먼저 쓴다`() = runBlocking {
+        val clock = Clock(10_000)
+        val p = provider(clock)
+        val atCue = frame(9_600, motion = 0.6f)
+        p.update(atCue)
+        p.markCue()
+        clock.ms = 16_000
+        p.update(frame(15_800, motion = 0.24f))
+        assertSame(atCue, p.forRequest())
     }
 
     @Test

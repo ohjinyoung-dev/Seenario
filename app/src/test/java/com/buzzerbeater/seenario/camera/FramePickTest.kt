@@ -40,16 +40,22 @@ class FramePickTest {
     }
 
     @Test
-    fun `알림 순간 사진이 흔들렸으면 덜 흔들린 지금 사진을 쓴다`() {
-        val atCue = frame(9_500, 1.0f)
+    fun `알림 순간 사진이 조금 흔들렸으면 가만히 있던 지금 사진보다 알림 순간 사진을 쓴다`() {
+        val atCue = frame(9_500, 0.8f)
+        assertSame(atCue, FramePick.choose(atCue, frame(15_000, 0.2f)))
+    }
+
+    @Test
+    fun `알림 순간 사진이 크게 흔들렸으면 흔들리지 않은 지금 사진을 쓴다`() {
+        val atCue = frame(9_500, 1.5f)
         val later = frame(15_000, 0.1f)
         assertSame(later, FramePick.choose(atCue, later))
     }
 
     @Test
     fun `지금 사진이 더 흔들렸으면 알림 순간 사진을 쓴다`() {
-        val atCue = frame(9_500, 0.6f)
-        assertSame(atCue, FramePick.choose(atCue, frame(15_000, 2.0f)))
+        val atCue = frame(9_500, 1.5f)
+        assertSame(atCue, FramePick.choose(atCue, frame(15_000, 0.6f)))
     }
 
     @Test

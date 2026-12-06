@@ -82,8 +82,8 @@ class LatestFrameProvider(
     }
 
     /**
-     * 요청(묘사·질문·소리)에 보낼 사진. 알림 순간 사진 중 흔들리지 않은 것이 있으면 그것을,
-     * 없으면 [fresh]와 비교해 덜 흔들린 쪽을 돌려준다([FramePick]). 알림 순간 사진은 한 번 쓰면 지운다.
+     * 요청(묘사·질문·소리)에 보낼 사진. 알림 순간 사진 중 가장 덜 흔들린 것을 먼저 쓰고,
+     * 그것이 크게 흔들렸으면 [fresh]와 비교한다([FramePick.choose]). 알림 순간 사진은 한 번 쓰면 지운다.
      */
     suspend fun forRequest(): CameraFrame? {
         val at: Long?
@@ -91,10 +91,11 @@ class LatestFrameProvider(
         synchronized(this) {
             at = cueAtMs?.takeIf { now() - it <= FramePick.CUE_VALID_MS }
             atCue = at?.let { FramePick.bestAtCue(cueFrames.toList(), it) }
+            if (at != null) log("알림 순간 후보 ${cueFrames.size}장: " + cueFrames.joinToString { describe(it, at) })
             cueAtMs = null
             cueFrames.clear()
         }
-        if (atCue != null && FramePick.isSteady(atCue)) {
+        if (atCue != null && (atCue.motion ?: 0f) <= FramePick.BLURRY_MIN) {
             log("사진: 알림 순간 ${describe(atCue, at!!)}")
             return atCue
         }
@@ -103,8 +104,8 @@ class LatestFrameProvider(
         log(
             when {
                 chosen == null -> "사진: 없음"
-                chosen === atCue -> "사진: 알림 순간(모두 흔들림) ${describe(chosen, at!!)}"
-                atCue != null -> "사진: 알림 순간이 흔들려 지금 사진 ${describe(chosen, now())}"
+                chosen === atCue -> "사진: 알림 순간(크게 흔들림, 지금 사진도 흔들림) ${describe(chosen, at!!)}"
+                atCue != null -> "사진: 알림 순간이 크게 흔들려 지금 사진 ${describe(chosen, now())}"
                 else -> "사진: 지금 ${describe(chosen, now())}"
             },
         )
