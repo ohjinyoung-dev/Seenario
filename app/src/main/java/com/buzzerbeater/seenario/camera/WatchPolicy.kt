@@ -1,20 +1,29 @@
 package com.buzzerbeater.seenario.camera
 
+import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.min
+
 /**
  * 지켜보기 모드에서 새 사진을 서버로 보낼지 정하는 규칙(순수 규칙).
  *
+ * 사용자가 가만히 있을 거라고 가정하지 않는다. 폰이 돌아가거나 사용자가 걸으면 장면이 바뀐 것처럼 보이므로,
+ * 이때는 비교하지 않고 기준 사진을 새로 잡는다(사람이 떠났다고 잘못 알리지 않게).
+ *
  * - 시작 뒤 [MAX_DURATION_MS]가 지나면 끝([Step.EXPIRED]).
- * - 폰이 흔들리면([FramePick.STEADY_MAX] 초과) 보지 않는다([Step.SHAKY]). 들어 올리거나 돌리는 중이라 장면이 바뀐 것처럼 보이기 때문.
- * - 기준 사진(마지막으로 보낸 사진)이 없으면 지금 사진을 기준으로 삼는다([Step.SET_BASE]).
+ * - 걷는 중(가속도 크기 표준편차 > [WALK_ACCEL_SD])이면 보지 않는다([Step.WALKING]).
+ * - 폰이 흔들리면([FramePick.STEADY_MAX] 초과) 보지 않는다([Step.SHAKY]).
+ * - 기준 사진이 없으면 지금 사진을 기준으로 삼는다([Step.SET_BASE]).
+ * - 기준 사진 뒤로 폰이 [TURN_DEGREES]도 넘게 돌았으면 방향이 바뀐 것([Step.TURNED]). 느리게 돌려도 각도 차이로 본다.
  * - 마지막 전송(또는 알림) 뒤 [MIN_SEND_INTERVAL_MS]가 안 지났으면 비교하지 않는다([Step.TOO_SOON]).
  * - 위를 모두 통과하면 비교하고([Step.COMPARE]), 유사도가 [threshold]보다 작으면 바뀐 것([isChanged]).
- * 움직임 값이 없는 사진(자이로 없음)은 흔들리지 않은 것으로 본다.
+ * 센서 값이 없는 사진(센서 없음)은 흔들리지 않고, 걷지 않고, 돌지 않은 것으로 본다.
  */
 object WatchPolicy {
     /** CNN 임베딩 코사인 유사도 기준 시작값. 기기에서 맞춘다. */
     const val SIMILARITY_THRESHOLD = 0.9f
 
-    /** 서버로 보내는 최소 간격. */
+    /** 서버로 보내는 최소 간격. 방향 바뀜·걷기 뒤 알림도 이 간격을 지킨다. */
     const val MIN_SEND_INTERVAL_MS = 8_000L
 
     /** 지켜보기 자동 종료. */
@@ -23,22 +32,46 @@ object WatchPolicy {
     /** 절전 모드(미리 찍어 둔 사진이 없음)에서 사진을 요청하는 간격. */
     const val POWER_SAVE_REQUEST_MS = 2_000L
 
-    enum class Step { EXPIRED, SET_BASE, SHAKY, TOO_SOON, COMPARE }
+    /** 기준 사진 뒤로 폰이 이 각도(도)보다 많이 돌면 방향이 바뀐 것으로 본다. 손에 들고 있을 때의 흔들림(5~10도)보다 크게. */
+    const val TURN_DEGREES = 20f
+
+    /** 가속도 크기 표준편차(m/s²)가 이보다 크면 걷는 중으로 본다. S21+ 실측: 손에 들고 가만히 0.01~0.21, 걷기 시작 0.9 안팎. */
+    const val WALK_ACCEL_SD = 0.5f
+
+    enum class Step { EXPIRED, WALKING, SHAKY, SET_BASE, TURNED, TOO_SOON, COMPARE }
 
     fun isExpired(startedAtMs: Long, nowMs: Long): Boolean = nowMs - startedAtMs >= MAX_DURATION_MS
+
+    fun isWalking(frame: CameraFrame): Boolean = (frame.accelSd ?: 0f) > WALK_ACCEL_SD
+
+    /** 두 사진 사이에 폰이 돈 각도(도). 둘 중 하나라도 방향 값이 없으면 null. */
+    fun turnDegrees(a: CameraFrame, b: CameraFrame): Float? {
+        val p = a.orientation ?: return null
+        val q = b.orientation ?: return null
+        if (p.size < 4 || q.size < 4) return null
+        val dot = abs(p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3])
+        return Math.toDegrees(2.0 * acos(min(1f, dot).toDouble())).toFloat()
+    }
+
+    fun isTurned(base: CameraFrame, frame: CameraFrame): Boolean = (turnDegrees(base, frame) ?: 0f) > TURN_DEGREES
+
+    /** 마지막 전송(또는 알림) 뒤 충분히 지나 다시 알려도 되는지. */
+    fun canNotify(lastSentAtMs: Long, nowMs: Long): Boolean = nowMs - lastSentAtMs >= MIN_SEND_INTERVAL_MS
 
     /** 비교(무거운 계산) 전에 정할 수 있는 것을 먼저 정한다. */
     fun step(
         frame: CameraFrame,
-        hasBase: Boolean,
+        base: CameraFrame?,
         startedAtMs: Long,
         lastSentAtMs: Long,
         nowMs: Long,
     ): Step = when {
         isExpired(startedAtMs, nowMs) -> Step.EXPIRED
+        isWalking(frame) -> Step.WALKING
         !FramePick.isSteady(frame) -> Step.SHAKY
-        !hasBase -> Step.SET_BASE
-        nowMs - lastSentAtMs < MIN_SEND_INTERVAL_MS -> Step.TOO_SOON
+        base == null -> Step.SET_BASE
+        isTurned(base, frame) -> Step.TURNED
+        !canNotify(lastSentAtMs, nowMs) -> Step.TOO_SOON
         else -> Step.COMPARE
     }
 

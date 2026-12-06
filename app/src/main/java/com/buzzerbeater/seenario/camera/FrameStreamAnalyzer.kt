@@ -53,6 +53,10 @@ class FrameStreamAnalyzer(
     @Volatile
     var motion: (() -> Float?)? = null
 
+    /** 지금 폰 방향과 걷는 정도를 알려 주는 함수(지켜보기 모드용). 없으면 사진에 적지 않는다. */
+    @Volatile
+    var pose: (() -> MotionPose)? = null
+
     @Volatile
     private var requested = false
 
@@ -84,12 +88,12 @@ class FrameStreamAnalyzer(
             }
             lastEmitMs = now
 
-            val frame = encode(it, now, moving)
+            val frame = encode(it, now, moving, pose?.invoke())
             _frames.tryEmit(frame)
         }
     }
 
-    private fun encode(image: ImageProxy, timestampMs: Long, motion: Float?): CameraFrame {
+    private fun encode(image: ImageProxy, timestampMs: Long, motion: Float?, pose: MotionPose?): CameraFrame {
         val source = image.toBitmap()
         val rotation = image.imageInfo.rotationDegrees
         val scale = minOf(1f, maxEdgePx.toFloat() / max(source.width, source.height))
@@ -109,7 +113,7 @@ class FrameStreamAnalyzer(
         if (output !== source) output.recycle()
         source.recycle()
 
-        return CameraFrame(bytes, width, height, timestampMs, motion)
+        return CameraFrame(bytes, width, height, timestampMs, motion, pose?.orientation, pose?.accelSd)
     }
 
     companion object {
