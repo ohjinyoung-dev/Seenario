@@ -42,6 +42,11 @@ class FakeAgentClient(
                 display = "",
                 actions = soundAction(request.soundMode)?.let(::listOf).orEmpty(),
             )
+            // 지켜보기: 첫 요청(사진 1장)은 지금 장면, 비교 요청은 바뀐 것으로 보고 한 문장.
+            InputType.WATCH -> {
+                val line = if (request.previousImage == null) WATCH_FIRST_SAMPLE else WATCH_CHANGE_SAMPLE
+                return AgentResponse(speech = line, display = line)
+            }
         }
         return AgentResponse(
             speech = text,
@@ -118,6 +123,8 @@ class FakeAgentClient(
         const val DESCRIBE_SAMPLE =
             "창가로 오후 햇살이 비스듬히 들어와 나무 책상 위에 따뜻한 빛을 펼쳐 놓았어요. " +
                 "조용한 방 안에 바깥의 부드러운 바람이 살짝 스며드는 듯한, 느긋한 오후예요."
+        const val WATCH_FIRST_SAMPLE = "앞쪽에 벤치와 나무가 있고, 지금은 조용해요."
+        const val WATCH_CHANGE_SAMPLE = "앞쪽에서 누군가 천천히 걸어오고 있어요."
         const val BRIEF_SAMPLE = "창가 옆 나무 책상 위에 노트북과 머그컵이 있어요."
         const val SPEECH_SAMPLE =
             "지금은 연습용 답변이에요. 에이전트가 완성되면 주변 모습을 보고 대답해 드릴게요."

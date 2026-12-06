@@ -7,8 +7,9 @@ import kotlin.math.hypot
 /**
  * 화면을 가로로 밀어 소리 모드를 바꾸는 규칙. 안드로이드에 의존하지 않아 단위 테스트할 수 있다.
  *
- * - 방향과 상관없이 가로로 밀면 항상 다음 모드: 기본 → 감성 → 환경음 → 배경음 → 기본.
- *   기본 모드(심플)와 감성 모드는 둘 다 소리 모드 off다. 기본은 1~2문장, 감성은 3~4문장으로 묘사한다.
+ * - 방향과 상관없이 가로로 밀면 항상 다음 모드: 기본 → 감성 → 지켜보기(가칭) → 환경음 → 배경음 → 기본.
+ *   기본 모드(심플), 감성 모드, 지켜보기 모드는 모두 소리 모드 off다. 기본은 1~2문장, 감성은 3~4문장으로 묘사하고,
+ *   지켜보기는 장면이 달라질 때만 한 문장으로 알린다.
  * - 손가락이 탭 허용 범위 안에서만 움직였으면 탭/길게 누르기, 가로로 충분히 밀었으면 스와이프(모드 바꾸기),
  *   세로로 충분히 밀었으면 세로 스와이프(사용법), 그 사이(애매한 움직임)는 아무것도 하지 않는다.
  * - 위·아래 가장자리(알림창, 홈)와 왼쪽·오른쪽 가장자리(뒤로 가기)에서 시작한 밀기는 OS가 먼저 가져가므로
@@ -46,11 +47,18 @@ object SoundModeSwipe {
         AMBIGUOUS,
     }
 
-    /** 스와이프로 도는 모드 하나. [emotional](감성 모드)은 [soundMode]가 OFF일 때만 true다. */
-    data class Mode(val soundMode: SoundMode, val emotional: Boolean = false)
+    /**
+     * 스와이프로 도는 모드 하나. [emotional](감성 모드)과 [watching](지켜보기 모드)은 [soundMode]가 OFF일 때만 true이고,
+     * 둘이 함께 true일 수는 없다.
+     */
+    data class Mode(val soundMode: SoundMode, val emotional: Boolean = false, val watching: Boolean = false)
 
     fun next(mode: Mode): Mode = when (mode.soundMode) {
-        SoundMode.OFF -> if (mode.emotional) Mode(SoundMode.AMBIENT) else Mode(SoundMode.OFF, emotional = true)
+        SoundMode.OFF -> when {
+            mode.watching -> Mode(SoundMode.AMBIENT)
+            mode.emotional -> Mode(SoundMode.OFF, watching = true)
+            else -> Mode(SoundMode.OFF, emotional = true)
+        }
         SoundMode.AMBIENT -> Mode(SoundMode.MUSIC)
         SoundMode.MUSIC -> Mode(SoundMode.OFF)
     }

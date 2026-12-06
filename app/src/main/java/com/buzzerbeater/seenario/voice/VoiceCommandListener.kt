@@ -34,6 +34,12 @@ interface VoiceCommandListener {
     /** "감성 모드": 감성 모드(소리 없이 3~4문장 묘사)로 바꾼다. */
     fun onEmotionalModeRequested() {}
 
+    /** "지켜봐줘": 지켜보기 모드(가칭)로 바꾼다. 장면이 달라질 때만 한 문장으로 알린다. */
+    fun onWatchModeRequested() {}
+
+    /** "그만 봐": 지켜보기를 끝내고 기본 모드로 돌아간다. */
+    fun onWatchStopRequested() {}
+
     /**
      * "간단하게 묘사해줘"([detailed] = false) / "자세히 묘사해줘"(true).
      * 필요하면 기본 모드 / 감성 모드로 바꾸고 바로 묘사한다. [heard]는 인식한 문장.

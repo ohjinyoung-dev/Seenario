@@ -234,4 +234,28 @@ class CommandParserTest {
         assertCommand(VoiceCommand.USAGE_DETAILED, "자세한 도움말")
         assertCommand(VoiceCommand.DETAILED_DESCRIBE, "자세히 말해줘")
     }
+
+    @Test
+    fun watchMode() {
+        assertCommand(VoiceCommand.WATCH_MODE, "지켜봐줘")
+        assertCommand(VoiceCommand.WATCH_MODE, "지켜 봐 줘")
+        assertCommand(VoiceCommand.WATCH_MODE, "지켜보기 모드")
+        assertCommand(VoiceCommand.WATCH_MODE, "지켜보기 모드로 바꿔줘")
+        // "주변"이 있어도 묘사가 아니라 지켜보기
+        assertCommand(VoiceCommand.WATCH_MODE, "주변 지켜봐 줘")
+        // 물음표가 있으면 질문이라 에이전트로 보낸다.
+        assertCommand(VoiceCommand.UNKNOWN, "지켜보기 모드가 뭐야?")
+    }
+
+    @Test
+    fun watchStop() {
+        assertCommand(VoiceCommand.WATCH_STOP, "그만 봐")
+        assertCommand(VoiceCommand.WATCH_STOP, "이제 그만 봐도 돼")
+        assertCommand(VoiceCommand.WATCH_STOP, "그만 보자")
+        assertCommand(VoiceCommand.WATCH_STOP, "지켜보기 꺼")
+        assertCommand(VoiceCommand.WATCH_STOP, "지켜보기 그만해")
+        assertCommand(VoiceCommand.WATCH_STOP, "지켜보는 거 끝내줘")
+        // 절전 끄기의 "그만"과 겹치지 않는다(절전이 먼저).
+        assertCommand(VoiceCommand.POWER_SAVE_OFF, "절전 모드 그만")
+    }
 }

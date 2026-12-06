@@ -139,6 +139,18 @@ class AgentResponseParsingTest {
     }
 
     @Test
+    fun encode_request_watch() {
+        val compare = AgentRequest(input = "", inputType = InputType.WATCH, image = "Tk9X", previousImage = "QkVGT1JF")
+        val obj = Json.parseToJsonElement(AgentJson.encodeRequest(compare)).jsonObject
+        assertEquals("watch", obj.string("input_type"))
+        assertEquals("Tk9X", obj.string("image"))
+        assertEquals("QkVGT1JF", obj.string("previous_image"))
+        // 첫 요청(기준 장면)이나 다른 요청에는 previous_image를 아예 보내지 않는다.
+        val first = AgentRequest(input = "", inputType = InputType.WATCH, image = "Tk9X")
+        assertFalse(Json.parseToJsonElement(AgentJson.encodeRequest(first)).jsonObject.containsKey("previous_image"))
+    }
+
+    @Test
     fun soundMode_fromWire() {
         assertEquals(SoundMode.AMBIENT, SoundMode.fromWire("ambient"))
         assertEquals(SoundMode.MUSIC, SoundMode.fromWire("music"))
