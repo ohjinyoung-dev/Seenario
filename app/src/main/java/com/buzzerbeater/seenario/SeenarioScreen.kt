@@ -609,6 +609,8 @@ class SeenarioController(
      */
     fun onLongPressDescribe() {
         vibrate(LONG_PRESS_VIBRATION_MS)
+        // 말하지 않으니 폰을 앞으로 든 지금 사진을 쓴다(예전 알림 순간 사진은 버림).
+        frames.clearCue()
         recordGuideSuccess()
         onDescribeRequested()
     }
@@ -752,7 +754,11 @@ class SeenarioController(
      * 듣기 직전 알림(화면 탭, 이어폰 버튼, 질문 뒤 대답 듣기). 알림음과 같은 순간에 진동한다.
      * 시작 안내의 "알림이 오면"이 이 알림음과 진동이다.
      */
-    override fun onListenCue() = vibrate(LISTEN_VIBRATION_MS)
+    override fun onListenCue() {
+        vibrate(LISTEN_VIBRATION_MS)
+        // 이 순간은 보통 폰이 아직 풍경을 향해 있다(말할 때 마이크를 입에 대면 흔들리므로). 이때 사진을 요청에 먼저 쓴다.
+        frames.markCue()
+    }
 
     override fun onShareRequested(textOnly: Boolean) {
         // 공유 안내 중에 도착한 응답처럼, 말하는 사이 도착한 대답도 읽지 않는다(화면 글과 "다시"로 들을 수 있다).
@@ -918,8 +924,8 @@ class SeenarioController(
             if (delayMs > 0) delay(delayMs)
             val seq = soundActions.nextRequest()
             val conversationsAtRequest = conversationCount
-            // 절전 모드에서는 사진을 이때 새로 만든다(최대 1초).
-            val image = frames.fresh()?.jpeg?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+            // 듣기 알림 순간의 덜 흔들린 사진, 없으면 지금 사진. 절전 모드에서는 이때 새로 만든다(최대 1초).
+            val image = frames.forRequest()?.jpeg?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
             val result = try {
                 withTimeout(AGENT_TIMEOUT_MS) { soundRequester.request(image, mode) }
             } catch (e: TimeoutCancellationException) {
@@ -1004,10 +1010,11 @@ class SeenarioController(
         // 사진 받기, 에이전트, 대신 묘사를 합쳐 전체 대기 시간이 AGENT_TIMEOUT_MS를 넘지 않게 한다.
         val startMs = SystemClock.elapsedRealtime()
         agentJob = activity.lifecycleScope.launch {
-            // 최신 카메라 사진(긴 변 768px JPEG). 절전 모드에서는 이때 새로 만든다(최대 1초).
+            // 카메라 사진(긴 변 768px JPEG). 듣기 알림 순간의 덜 흔들린 사진을 먼저 쓴다(LatestFrameProvider.forRequest).
+            // 절전 모드에서는 이때 새로 만든다(최대 1초).
             // 카메라 준비 전이거나 권한이 없으면 null이라 사진 없이 보낸다.
             // describe에 사진이 없으면 서버가 400 image_required를 주고, 아래에서 describe-scene으로 대신 묘사한다.
-            val jpeg = frames.fresh()?.jpeg
+            val jpeg = frames.forRequest()?.jpeg
             val request = AgentRequest(
                 input = input,
                 inputType = type,

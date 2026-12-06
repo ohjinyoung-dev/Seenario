@@ -170,6 +170,9 @@ private fun CameraStream(
             }
         }
         if (orientationListener.canDetectOrientation()) orientationListener.enable()
+        // 흔들리는 순간을 피해 찍고, 사진마다 움직임을 적어 둔다(FramePick).
+        val motionSensor = MotionSensor(context).also { it.start() }
+        analyzer.motion = motionSensor::motion
 
         providerFuture.addListener({
             val cameraProvider = providerFuture.get()
@@ -205,6 +208,8 @@ private fun CameraStream(
 
         onDispose {
             orientationListener.disable()
+            analyzer.motion = null
+            motionSensor.stop()
             analysisUseCase = null
             provider?.unbindAll()
             executor.shutdown()

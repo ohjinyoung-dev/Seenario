@@ -10,7 +10,13 @@ import org.junit.Test
 
 class LatestFrameProviderTest {
 
-    private fun frame(timestampMs: Long) = CameraFrame(ByteArray(1), width = 1, height = 1, timestampMs = timestampMs)
+    private fun frame(timestampMs: Long, motion: Float? = null) =
+        CameraFrame(ByteArray(1), width = 1, height = 1, timestampMs = timestampMs, motion = motion)
+
+    /** 시각을 바꿀 수 있는 provider(로그는 버림). */
+    private class Clock(var ms: Long)
+
+    private fun provider(clock: Clock) = LatestFrameProvider(now = { clock.ms }, log = {})
 
     @Test
     fun `처음에는 프레임이 없다`() {
@@ -82,5 +88,83 @@ class LatestFrameProviderTest {
     fun `카메라가 없으면 기다리지 않는다`() = runBlocking {
         val provider = LatestFrameProvider(now = { 10_000L })
         assertNull(provider.fresh(timeoutMs = 5_000))
+    }
+
+    @Test
+    fun `알림 순간 앞의 덜 흔들린 사진을 요청에 쓴다`() = runBlocking {
+        val clock = Clock(10_000)
+        val p = provider(clock)
+        val beforeCue = frame(9_400, motion = 0.1f)
+        p.update(beforeCue)
+        p.markCue()
+        // 말하는 동안 입에 대서 흔들린 사진들
+        p.update(frame(10_300, motion = 1.5f))
+        clock.ms = 16_000
+        p.update(frame(15_800, motion = 0.2f))
+        assertSame(beforeCue, p.forRequest())
+    }
+
+    @Test
+    fun `알림 순간 사진이 모두 흔들렸으면 덜 흔들린 지금 사진을 쓴다`() = runBlocking {
+        val clock = Clock(10_000)
+        val p = provider(clock)
+        p.update(frame(9_600, motion = 1.0f))
+        p.markCue()
+        clock.ms = 16_000
+        val now = frame(15_800, motion = 0.1f)
+        p.update(now)
+        assertSame(now, p.forRequest())
+    }
+
+    @Test
+    fun `알림 순간 사진은 한 번 쓰면 지운다`() = runBlocking {
+        val clock = Clock(10_000)
+        val p = provider(clock)
+        val beforeCue = frame(9_500, motion = 0.1f)
+        p.update(beforeCue)
+        p.markCue()
+        clock.ms = 12_000
+        val now = frame(11_900, motion = 0.0f)
+        p.update(now)
+        assertSame(beforeCue, p.forRequest())
+        assertSame(now, p.forRequest())
+    }
+
+    @Test
+    fun `알림 뒤 오래 지나면 알림 순간 사진을 쓰지 않는다`() = runBlocking {
+        val clock = Clock(10_000)
+        val p = provider(clock)
+        p.update(frame(9_500, motion = 0.1f))
+        p.markCue()
+        clock.ms = 10_000 + FramePick.CUE_VALID_MS + 1
+        val now = frame(clock.ms - 100, motion = 0.0f)
+        p.update(now)
+        assertSame(now, p.forRequest())
+    }
+
+    @Test
+    fun `clearCue 뒤에는 지금 사진을 쓴다(길게 눌러 묘사)`() = runBlocking {
+        val clock = Clock(10_000)
+        val p = provider(clock)
+        p.update(frame(9_500, motion = 0.1f))
+        p.markCue()
+        clock.ms = 13_000
+        val now = frame(12_900, motion = 0.5f)
+        p.update(now)
+        p.clearCue()
+        assertSame(now, p.forRequest())
+    }
+
+    @Test
+    fun `절전 모드처럼 최근 사진이 없으면 알림 때 1장 요청한다`() {
+        val clock = Clock(10_000)
+        val p = provider(clock)
+        var requests = 0
+        p.requester = { requests++ }
+        p.markCue()
+        assertEquals(1, requests)
+        p.update(frame(9_900))
+        p.markCue()
+        assertEquals(1, requests)
     }
 }
