@@ -641,6 +641,8 @@ class SeenarioController(
     }
 
     override fun onRepeatRequested() {
+        // 말하는 사이 도착한 대답이 있으면 그 대답이 마지막 답변이므로 한 번만 읽는다.
+        voice.dropHeldReply()
         val last = lastAnswer
         when {
             last == null -> voice.speak(MSG_NOTHING_TO_REPEAT)
@@ -675,6 +677,8 @@ class SeenarioController(
     override fun onListenCue() = vibrate(LISTEN_VIBRATION_MS)
 
     override fun onShareRequested(textOnly: Boolean) {
+        // 공유 안내 중에 도착한 응답처럼, 말하는 사이 도착한 대답도 읽지 않는다(화면 글과 "다시"로 들을 수 있다).
+        voice.dropHeldReply()
         // 듣기를 시작한 순간의 묘사를 보낸다(그 사이 도착한 새 묘사가 아니라).
         val moment = momentAtListen
         val outcome = SharePolicy.decide(moment, textOnly)
@@ -905,6 +909,12 @@ class SeenarioController(
             }
         }
         if (thinking) interruptThinking()
+        // 말하는 사이 도착해 아직 읽지 않은 대답이 있으면 생각하는 중에 끼어든 것과 같게 본다:
+        // 앞 대답은 버리고 앞 말만 대화 기록에 남겨, 에이전트가 두 말을 함께 보고 한 번만 답한다.
+        if (voice.dropHeldReply()) {
+            Session.history.removeLastAgentReply()
+            Log.d(AGENT_TAG, "말하는 사이 도착한 대답 → 읽지 않고 버림, 앞 말만 대화 기록에 남김")
+        }
         if (type == InputType.DESCRIBE) {
             show(TEXT_LOOKING, speech = lookingSpeech)
         } else {
@@ -1093,7 +1103,12 @@ class SeenarioController(
             return
         }
         if (activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            voice.speak(speech, yieldToTalkBack, listenAfter)
+            if (isResponse && !voice.speakReply(speech, yieldToTalkBack, listenAfter)) {
+                // 사용자가 말하는 중이라 듣기가 끝난 뒤 읽는다. 그 사이 TalkBack이 읽어 마이크에 섞이지 않게 한다.
+                resultNarrated = true
+                return
+            }
+            if (!isResponse) voice.speak(speech, yieldToTalkBack, listenAfter)
         }
         // TTS를 쓸 수 없는 기기에서는 SPEAKING이 되지 않으므로 TalkBack이 대신 읽게 둔다.
         resultNarrated = voice.uiState.status == VoiceStatus.SPEAKING

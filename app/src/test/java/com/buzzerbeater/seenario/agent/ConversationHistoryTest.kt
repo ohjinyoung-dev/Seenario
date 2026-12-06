@@ -43,4 +43,21 @@ class ConversationHistoryTest {
         history.add(HistoryItem.ROLE_AGENT, "둘")
         assertEquals(1, before.size)
     }
+
+    @Test
+    fun removeLastAgentReply_keepsUserText() {
+        val history = ConversationHistory()
+        history.addExchange("묘사해줘", "바다가 보여요")
+        assertTrue(history.removeLastAgentReply())
+        assertEquals(listOf("묘사해줘"), history.snapshot().map { it.text })
+        assertEquals(HistoryItem.ROLE_USER, history.snapshot().last().role)
+    }
+
+    @Test
+    fun removeLastAgentReply_ignoresUserLast() {
+        val history = ConversationHistory()
+        history.add(HistoryItem.ROLE_USER, "묘사해줘")
+        assertEquals(false, history.removeLastAgentReply())
+        assertEquals(1, history.size)
+    }
 }
