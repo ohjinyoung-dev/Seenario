@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -1695,22 +1696,30 @@ fun SeenarioScreen(controller: SeenarioController, modifier: Modifier = Modifier
 
         val result = controller.resultText
         val announce = result != null && !controller.resultNarrated
-        Text(
-            text = result ?: hint,
-            fontSize = 24.sp,
-            lineHeight = 34.sp,
-            color = Color.White,
+        // 검은 배경은 내비게이션 바 밑까지 깔고, 글은 바 위에서 끝나게 한다(바 여백을 스크롤 바깥에 둔다).
+        // 최대 높이는 화면의 60%: 묘사(서버가 190자 이내로 보냄)가 스크롤 없이 한 번에 보인다. 더 긴 글(사용법)은 스크롤.
+        val maxTextHeight = (LocalConfiguration.current.screenHeightDp * 0.6f).dp
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .background(Color.Black.copy(alpha = 0.75f))
-                .heightIn(max = 360.dp)
-                .verticalScroll(rememberScrollState())
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .padding(horizontal = 24.dp, vertical = 20.dp)
-                // TTS가 읽은 글은 TalkBack이 자동으로 또 읽지 않게 한다.
-                .semantics { if (announce) liveRegion = LiveRegionMode.Polite },
-        )
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+        ) {
+            Text(
+                text = result ?: hint,
+                fontSize = 24.sp,
+                lineHeight = 34.sp,
+                color = Color.White,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxTextHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 20.dp)
+                    // TTS가 읽은 글은 TalkBack이 자동으로 또 읽지 않게 한다.
+                    .semantics { if (announce) liveRegion = LiveRegionMode.Polite },
+            )
+        }
     }
 }
 

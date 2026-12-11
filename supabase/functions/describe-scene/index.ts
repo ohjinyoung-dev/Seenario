@@ -2,7 +2,7 @@
 // - Gemini API 키는 Edge Function secret(GEMINI_API_KEY_<이름>, _shared/gemini.ts 참고)에만 둔다. 앱에는 절대 넣지 않는다.
 // - 이미지는 묘사에만 쓰고 저장하지 않는다.
 // - 로그인한(익명 포함) 사용자만 호출할 수 있다.
-// - 본문의 detail이 "brief"(기본 모드)면 무엇이 있는지만 1~2문장으로 짧게 묘사한다(없으면 3~4문장).
+// - 본문의 detail이 "brief"(기본 모드)면 무엇이 있는지만 1~2문장으로 짧게 묘사한다(없으면 3~4문장). 앱 화면 글 상자에 한 번에 보이도록 190자를 넘으면 문장 끝에서 자른다.
 // - 사용자의 sound_mode가 ambient(환경음)/music(배경음악)이면 분위기 태그도 함께 받아
 //   sounds 테이블에서 가장 잘 맞는 음원을 골라 재생 URL을 같이 돌려준다. off(기본)면 묘사만 돌려준다.
 
@@ -11,13 +11,15 @@ import { callGemini, extractText, HAS_GEMINI_KEY, parseJsonText } from "../_shar
 import { isSignedIn, json, userClient } from "../_shared/http.ts";
 import { pickSound, SOUND_MODES, type SoundMode } from "../_shared/sound_pick.ts";
 import { normalizeTags, SOUND_TAG_KEYS, SOUND_TAGS, type SoundTag } from "../_shared/sound_tags.ts";
+import { clipToSentence, SCREEN_MAX_CHARS } from "../_shared/text_length.ts";
 
 const MAX_IMAGE_BASE64_LENGTH = 2_000_000; // 약 1.5MB JPEG
 
 const PROMPT = `너는 시각장애인을 위해 지금 눈앞의 풍경을 들려주는 라디오 진행자야.
 사진에 담긴 공간의 분위기를 따뜻하고 감성적인 한국어로 묘사해 줘.
 
-- 3~4문장, 소리 내어 읽기 좋은 자연스러운 구어체로 말해.
+- 3~4문장, 공백 포함 120~150자로. 빛, 색감과 질감, 공기나 소리가 느껴지는 분위기처럼 구체적인 모습을 담되 글자 수를 넘기지 마.
+- 소리 내어 읽기 좋은 자연스러운 구어체로 말해.
 - 빛, 색감, 공간의 크기, 사물의 배치, 계절감이나 시간대처럼 분위기를 만드는 요소를 중심으로.
 - 사람이 있다면 외모를 평가하지 말고 무엇을 하고 있는지만 부드럽게 전해.
 - 발밑의 장애물처럼 안전에 중요한 것이 보이면 마지막에 짧게 알려 줘.
@@ -26,7 +28,7 @@ const PROMPT = `너는 시각장애인을 위해 지금 눈앞의 풍경을 들�
 
 // 기본 모드(detail: "brief"): 분위기 대신 무엇이 있는지만 짧게.
 const BRIEF_PROMPT = `너는 시각장애인에게 지금 눈앞에 무엇이 있는지 짧게 알려 주는 안내자야.
-사진에 무엇이 있는지 한국어로 1~2문장만 말해 줘.
+사진에 무엇이 있는지 한국어로 1~2문장, 공백 포함 60자 이내로만 말해 줘.
 
 - 어떤 장소인지와 눈에 띄는 주요 사물 위주로, 꾸밈말 없이 바로 말해.
 - 존댓말(해요체)로, 소리 내어 읽기 좋은 구어체로 말해.
@@ -141,6 +143,8 @@ Deno.serve(async (req) => {
     console.error("Gemini empty response", result.model, JSON.stringify(result.data).slice(0, 500));
     return json({ error: "empty_description" }, 502);
   }
+  // 앱 화면 글 상자에 한 번에 보이도록 자른다.
+  description = clipToSentence(description, SCREEN_MAX_CHARS);
 
   if (!soundMode) return json({ description, model: result.model });
 

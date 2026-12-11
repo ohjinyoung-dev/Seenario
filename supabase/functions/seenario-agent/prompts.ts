@@ -1,6 +1,7 @@
 // seenario-agent 프롬프트.
 
 import { SOUND_TAG_KEYS, SOUND_TAGS } from "../_shared/sound_tags.ts";
+import { clipToSentence, SCREEN_MAX_CHARS } from "../_shared/text_length.ts";
 import { FIRST_LABEL, NEXT_LABEL } from "./conversation.ts";
 import type { SoundModeOrOff } from "./types.ts";
 
@@ -59,16 +60,30 @@ export function systemPrompt(soundMode: SoundModeOrOff, hasImage: boolean, forDe
  * 사진 검사가 blurry(흔들림·어두움·흐림)일 때 묘사 뒤에 붙이는 다시 찍기 안내.
  * 사용자는 사진을 볼 수 없으므로 말로 알려 준다. 길게 누르면 말하지 않아도 되어 폰을 입에 댈 필요가 없다.
  */
-export const RETAKE_NOTE =
-  "사진이 흔들리거나 어두워서 잘 안 보였어요. 폰을 앞으로 든 채 잠깐 멈추고, 화면을 길게 눌러 다시 묘사해 보세요.";
+export const RETAKE_NOTE = "사진이 흔들렸거나 어두워요. 폰을 멈추고 화면을 길게 눌러 다시 해 보세요.";
+
+/** 묘사 글자 수 목표(공백 포함). 프롬프트에 쓰고, 넘치면 [fitDescription]이 자른다. */
+export const FULL_DESCRIBE_CHARS = 150;
+export const BRIEF_DESCRIBE_CHARS = 60;
+export const QUESTION_CHARS = 35;
+
+/** 묘사만으로 화면을 넘지 않게 자른다. 흐린 사진이면 다시 찍기 안내가 들어갈 자리를 남긴다. 엽서 글로도 쓴다. */
+export function fitDescription(description: string, blurry: boolean): string {
+  const room = blurry ? SCREEN_MAX_CHARS - RETAKE_NOTE.length - 1 : SCREEN_MAX_CHARS;
+  return clipToSentence(description, room);
+}
 
 /**
  * describe의 speech. 흐린 사진이면 기억을 잇는 질문 대신 다시 찍기 안내를 붙인다
  * (안내 뒤에 질문까지 붙으면 길고, 흐린 사진으로 기억을 이을 수도 없다). 엽서 글(description)에는 붙이지 않는다.
+ * 화면 글 상자에 한 번에 보이도록 [SCREEN_MAX_CHARS]를 넘기지 않는다: 질문을 붙이면 넘치면 질문을 뺀다.
+ * [description]은 [fitDescription]을 거친 글이어야 한다.
  */
 export function describeSpeech(description: string, question: string, blurry: boolean): string {
   if (blurry) return `${description} ${RETAKE_NOTE}`;
-  return question ? `${description} ${question}` : description;
+  if (!question) return description;
+  const joined = `${description} ${question}`;
+  return joined.length <= SCREEN_MAX_CHARS ? joined : description;
 }
 
 /** describe의 speech는 엽서 글로도 쓰이므로 묘사만 담게 한다. */
@@ -77,7 +92,9 @@ export const DESCRIBE_ONLY_RULE =
 
 /** describe: 사진을 보고 묘사(+소리 모드가 켜져 있으면 태그와 들리는 소리). */
 export function describeInstruction(soundOn: boolean): string {
-  const base = "지금 사진에 담긴 공간의 분위기를 3~4문장으로 묘사해 줘. " +
+  const base = `지금 사진에 담긴 공간의 분위기를 3~4문장, 공백 포함 ${FULL_DESCRIBE_CHARS - 30}~${FULL_DESCRIBE_CHARS}자로 묘사해 줘. ` +
+    "무엇이 있는지만 말하는 짧은 묘사와 달리, 빛이 어디서 어떻게 드는지, 색감과 질감, 공기나 소리가 느껴지는 분위기처럼 " +
+    "눈앞에 그려지는 구체적인 모습을 담아. 너무 짧게 끝내지 말고, 정해진 글자 수를 넘기지도 마. " +
     "빛, 색감, 공간의 크기, 사물의 배치, 계절감이나 시간대처럼 분위기를 만드는 요소를 중심으로. " +
     "speech에 묘사 문장을 넣어. " + DESCRIBE_ONLY_RULE + "\n\n" +
     "추가로, 이 장소를 기억해 두기 위한 값도 골라 줘.\n" + SCENE_FIELDS_GUIDE + "\n\n" + PHOTO_CHECK_GUIDE;
@@ -90,7 +107,8 @@ ${SOUND_FIELDS_GUIDE}`;
 
 /** describe(기본 모드): 무엇이 있는지만 1~2문장으로 짧게. */
 export function briefDescribeInstruction(soundOn: boolean): string {
-  const base = "지금은 짧게 알려 주는 기본 모드야. 분위기 묘사 대신, 사진에 무엇이 있는지 1~2문장으로 짧게 알려 줘. " +
+  const base = "지금은 짧게 알려 주는 기본 모드야. 분위기 묘사 대신, 사진에 무엇이 있는지 1~2문장, " +
+    `공백 포함 ${BRIEF_DESCRIBE_CHARS}자 이내로 짧게 알려 줘. ` +
     "어떤 장소인지와 눈에 띄는 주요 사물 위주로, 꾸밈말 없이 바로 말해. " +
     "발밑의 장애물처럼 안전에 중요한 것이 보이면 그것을 먼저 말해. " +
     "speech에 그 문장을 넣어. " + DESCRIBE_ONLY_RULE + "\n\n" +
@@ -228,7 +246,7 @@ export function memoryQuestionPrompt(description: string, memoryBlock: string): 
   lines.push(
     "",
     "규칙:",
-    "- 존댓말(해요체)로, 묘사를 반복하지 말고, 기억을 이어 말할 때도 전체 1~2문장 안에서 끝내. 마지막은 반드시 물음표로 끝나는 질문 하나.",
+    `- 존댓말(해요체)로, 묘사를 반복하지 말고, 기억을 이어 말할 때도 전체 1~2문장, 공백 포함 ${QUESTION_CHARS}자 이내로 끝내. 화면에 묘사와 함께 보여야 하니 짧을수록 좋아. 마지막은 반드시 물음표로 끝나는 질문 하나.`,
     "- 질문은 사용자의 경험, 느낌, 습관, 취향 중 이번 장면과 기억에 가장 어울리는 하나를 물어서 대화가 이어지게 해. 정해진 말투를 반복하지 말고 매번 장면에 맞게 새로 만들어.",
     "- 사진 속 물건의 내용이나 위치처럼 사용자가 확인해야 답할 수 있는 것, 예/아니요로 끝나 대화가 끊기는 사실 확인은 묻지 마. 예: \"정리해두신 자료가 여기 있나요?\" 같은 질문은 하지 마.",
     "- 기억에 없는 일을 지어내지 마. 건강, 장애, 가족 갈등 같은 민감한 주제는 묻지 마.",
