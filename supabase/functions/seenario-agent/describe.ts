@@ -1,5 +1,6 @@
 // describe: 반복 없이 고정 순서로 처리한다. 사진 → Gemini 1번 → 묘사(+소리 모드면 태그로 곡 고르기 → play_sound).
-// detail이 brief(기본 모드)면 묘사를 1~2문장으로 짧게 한다.
+// detail이 brief(기본 모드)면 묘사를 1~2문장으로 짧게 한다. full은 3~4문장(120~150자).
+// 묘사+질문(또는 다시 찍기 안내)은 앱 화면 글 상자에 한 번에 보이도록 190자를 넘기지 않는다(prompts.ts describeSpeech).
 // 같은 호출에서 이 사진을 엽서로 공유해도 되는지(photo_ok, photo_issue)도 판단한다. 모든 모드에서 한다.
 // 개인화 메모리:
 // - 묘사와 같은 호출에서 장면 요약(scene_summary)을 받아, 방문 기억(visit)으로 백그라운드 저장한다(30분 안 비슷한 방문은 건너뜀).
@@ -27,6 +28,7 @@ import {
   briefDescribeInstruction,
   describeInstruction,
   describeSpeech,
+  fitDescription,
   memoryQuestionPrompt,
   systemPrompt,
 } from "./prompts.ts";
@@ -113,8 +115,8 @@ export async function describe(ctx: AgentContext): Promise<AgentResponse> {
   const text = extractText(result.data);
   const parsed = parseJsonText(text);
   // JSON이 아니면 글자 그대로를 묘사로 쓴다.
-  const description = (typeof parsed?.speech === "string" ? parsed.speech : parsed ? "" : text).trim();
-  if (!description) {
+  const rawDescription = (typeof parsed?.speech === "string" ? parsed.speech : parsed ? "" : text).trim();
+  if (!rawDescription) {
     console.error("describe empty response", result.model, text.slice(0, 200));
     throw new AgentError(502, "empty_response");
   }
@@ -124,7 +126,7 @@ export async function describe(ctx: AgentContext): Promise<AgentResponse> {
   console.log(`describe ok model=${result.model} detail=${request.detail} photo=${photoLog}`);
 
   const scene: SceneInfo = {
-    summary: str(parsed?.scene_summary) || description,
+    summary: str(parsed?.scene_summary) || rawDescription,
     placeType: str(parsed?.place_type) || undefined,
     mood: str(parsed?.mood) || undefined,
   };
@@ -143,6 +145,11 @@ export async function describe(ctx: AgentContext): Promise<AgentResponse> {
   // 흐리거나 어두워 알아볼 수 없는 사진은 쓸모없는 기억이 되므로 방문으로 저장하지 않고,
   // 기억을 잇는 질문 대신 다시 찍기 안내를 붙인다(describeSpeech).
   const blurry = photo.photo_issue === "blurry";
+  // 화면 글 상자에 한 번에 보이도록 자른다(흐리면 안내 자리를 남김). 엽서 글도 같은 글을 쓴다.
+  const description = fitDescription(rawDescription, blurry);
+  if (description.length < rawDescription.length) {
+    console.log(`describe clipped ${rawDescription.length}->${description.length}`);
+  }
   if (blurry) console.log("memory visit skipped, retake note added (blurry photo)");
   const questionTask = rememberAndAsk(ctx, description, scene, !blurry);
   const [pick, question] = await Promise.all([soundTask, questionTask]);
