@@ -46,8 +46,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
    - "기본으로", "조용히": 명령처럼 말할 때만 기본 모드로 바꾸고("조용히 해줘", "기본으로 돌아가" 등), 질문이면 에이전트로 보낸다("여기 조용히 해야 하는 곳이야?" 등).
    - "소리 켜": 지난 모드가 `ambient`/`music`이면 그 모드로, `off`이거나 없으면 환경음으로 켠다.
    - 소리 없는 모드는 세 가지다(모두 `sound_mode` `off`, 지켜보기는 아래 따로). 묘사는 모두 TTS로 읽고, 질문 답변(speech)은 모드와 상관없이 같다.
-     - **기본 모드(심플)**: 묘사를 1~2문장으로 짧게(사진에 무엇이 있는지 위주) 한다. 앱을 켜면 이 모드로 시작한다.
-     - **감성 모드**: 지금까지의 묘사처럼 3~4문장으로 분위기를 감성적으로 묘사한다. 환경음·배경음 모드의 묘사도 3~4문장이다.
+     - **기본 모드(심플)**: 묘사를 1~2문장(60자 안팎)으로 짧게(사진에 무엇이 있는지 위주) 한다. 앱을 켜면 이 모드로 시작한다.
+     - **감성 모드**: 3~4문장(120~150자)으로 빛·색감·질감·공기처럼 구체적인 분위기를 감성적으로 묘사한다. 환경음·배경음 모드의 묘사도 같다.
      - "심플 모드", "간단 모드"도 기본 모드 명령이다. "감성 모드": 감성 모드로(모드만 바꿈).
      - "간단하게/간단히/짧게 묘사해줘", "간단하게/간단히/짧게 말해줘": 기본 모드가 아니면 기본 모드로 바꾸고(소리도 멈춤) 바로 짧게 묘사한다.
      - "자세히/자세하게 묘사해줘", "자세히/자세하게 말해줘": 기본 모드면 감성 모드로 바꾸고 바로 자세히 묘사한다. 환경음·배경음 모드에서는 모드를 그대로 두고 묘사만 한다.
@@ -69,7 +69,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
    - 카메라 사진을 `LatestFrameProvider.forRequest()`에서 꺼내 `image`(base64 JPEG, 긴 변 768px)로 같이 보낸다. 카메라 준비 전이거나 권한이 없으면 `image` 없이 보낸다.
    - 사진은 듣기 알림 순간(탭·이어폰 버튼·대답 듣기, 앞 1.5초~뒤 0.7초)의 것을 먼저 쓴다. 폰 아래 마이크를 입에 대고 말하면 말이 끝난 순간 사진이 흔들리거나 바닥·턱을 찍기 때문이다. 후보 중 자이로로 가장 덜 흔들린 것을 고르고, 그것이 크게 흔들렸을 때(1.0 rad/s 초과)만 흔들리지 않은 지금 사진을 쓴다(`camera/FramePick`). 알림 사진은 한 번 쓰면 지우고 15초가 지나면 쓰지 않는다. 길게 눌러 묘사는 지금 사진을 쓴다(`clearCue`). describe에 사진이 없으면 서버가 400 `image_required`를 돌려주고, 앱은 아래 대신 묘사로 넘어간다.
    - 디버그 빌드에서는 Logcat `SEENARIO_AGENT`에 사진 포함 여부와 크기(KB)만 남긴다.
-6. 응답의 `speech`는 TTS로 낭독(상태 "말하는 중"), `display`는 화면 아래쪽에 큰 글씨로 표시 → 끝나면 "대기 중". `actions`(play_sound/stop_sound)는 `sound/SoundPlayer`가 실행한다(아래 Architecture의 `sound/` 설명).
+6. 응답의 `speech`는 TTS로 낭독(상태 "말하는 중"), `display`는 화면 아래쪽에 큰 글씨(24sp)로 표시 → 끝나면 "대기 중". 글 상자는 최대 화면 높이의 60%이고 검은 배경은 내비게이션 바 밑까지, 글은 바 위에서 끝난다(바 여백은 스크롤 바깥). 서버가 묘사를 190자 이내로 보내 스크롤 없이 한 번에 보이고, 사용법처럼 긴 글은 스크롤된다. `actions`(play_sound/stop_sound)는 `sound/SoundPlayer`가 실행한다(아래 Architecture의 `sound/` 설명).
    - `expects_reply`가 true면 다 읽은 뒤 알림(알림음 + 진동)을 주고 0.25초 뒤 한 번 듣는다(응답마다). 읽는 도중 끊기면(탭, 새 안내, TalkBack 양보, 앱 벗어남) 듣지 않고, 아무 말이 없으면 조용히 대기 중으로 돌아간다.
    - 생각하는 중에 에이전트로 갈 말(묘사·질문·자세히/간단하게 묘사·길게 누르기)이 오면 앞 요청을 취소하고, 답하지 못한 앞 말을 대화 기록(history)에 사용자 말로만 넣은 뒤 새 말을 보낸다. 에이전트가 두 말을 함께 보고 한 번만 답한다. 앞 응답과 늦게 온 대신 묘사 결과는 버린다. 휴대폰 명령은 원래대로 바로 처리한다(앞 요청은 그대로).
    - 사용자가 말하는 중(탭 알림 뒤 기다림 포함)에 대답이 오면 마이크를 끊지 않고 미뤄 둔다(`VoiceController.speakReply`). 듣기가 끝나면 아무 말 없음·인식 실패는 바로 읽고, 휴대폰 명령은 명령 안내 뒤에 읽는다. "다시"는 한 번만 읽고, "보내줘"는 읽지 않는다. 새 질문·묘사는 끼어들기와 같게 앞 대답을 버리고 앞 말만 대화 기록에 남긴다.
@@ -135,11 +135,12 @@ Personal memory (incremental SQL `supabase/sql/20261204_memory_vector.sql`): pgv
 
 - 기본 모드(묘사)와 대화 모드를 하나로 합친다. 앱은 사용자 입력과 최신 카메라 사진을 Edge Function `seenario-agent`로 보낸다. 에이전트는 생각 → 도구 사용 → 판단을 최대 3번 반복한 뒤 답한다.
 - 사진 촬영과 소리 재생은 앱이 맡는다. 서버는 응답의 `actions`로 무엇을 할지 지시만 한다.
-- `seenario-agent`(서버 15초 제한)는 지금 **Gemini만** 쓴다. describe는 반복 없이 사진 → Gemini 1번 → 묘사이고(`detail`이 `brief`면 1~2문장, 같은 호출에서 엽서 공유용 사진 검사 `photo_ok`/`photo_issue`도 판단), 사진이 없으면 400 `image_required`라서 앱이 `describe-scene`으로 대신 묘사한다. speech는 Gemini 함수 호출로 최대 3번 반복하며, 소리 모드가 켜져 있으면 `pick_sound`/`stop_sound` 도구를 준다. sound(`sound_request.ts`)는 반복 없이 사진 → Gemini 1번(`tags`, `existing_sounds`만) → 곡 고르기이고, `speech`/`display`는 빈 문자열이다. `sound_mode`가 `off`면 400 `sound_mode_off`, 사진이 없으면 400 `image_required`. 곡 고르기는 describe·speech·sound 모두 `tools/sound.ts`를 쓰고(describe만 `current_sound_id`를 넘겨 지금 곡 유지 규칙을 적용), 고른 곡은 `actions`의 `play_sound`(volume 0.4)로 보낸다.
+- `seenario-agent`(서버 15초 제한)는 지금 **Gemini만** 쓴다. describe는 반복 없이 사진 → Gemini 1번 → 묘사이고(`detail`이 `brief`면 1~2문장 60자 안팎, `full`이면 3~4문장 120~150자로 글자 수를 지시. 같은 호출에서 엽서 공유용 사진 검사 `photo_ok`/`photo_issue`도 판단), 사진이 없으면 400 `image_required`라서 앱이 `describe-scene`으로 대신 묘사한다. speech는 Gemini 함수 호출로 최대 3번 반복하며, 소리 모드가 켜져 있으면 `pick_sound`/`stop_sound` 도구를 준다. sound(`sound_request.ts`)는 반복 없이 사진 → Gemini 1번(`tags`, `existing_sounds`만) → 곡 고르기이고, `speech`/`display`는 빈 문자열이다. `sound_mode`가 `off`면 400 `sound_mode_off`, 사진이 없으면 400 `image_required`. 곡 고르기는 describe·speech·sound 모두 `tools/sound.ts`를 쓰고(describe만 `current_sound_id`를 넘겨 지금 곡 유지 규칙을 적용), 고른 곡은 `actions`의 `play_sound`(volume 0.4)로 보낸다.
 - Edge Function 공용 코드는 `supabase/functions/_shared/`에 있다: `gemini.ts`(여러 키 × 모델 시간차 호출. 키는 secret `GEMINI_API_KEY_<이름>`(또는 `GEMINI_KEY_<이름>`)마다 하나씩 두고, DB·로그에는 이름(예: `ojy1`)만 남긴다. 키는 모델마다 오늘(태평양 시간) 성공 요청이 가장 적은 것부터 쓴다. 모델 후보 순서는 secret `GEMINI_MODELS`로 바꿀 수 있고, 없으면 무료 한도가 넉넉한 Flash Lite부터 부른다. 2.5초 안에 답이 없으면 다음 모델을 같이 출발시킨다. 503·응답 없음(8초 넘게 답이 없다가 취소)·시간 초과는 그 모델을 모든 키에서 10분, 429는 그 키×모델만 Google이 알려 준 시간(하루 한도면 태평양 자정)까지, 키 오류(401/402 결제·크레딧/403/잘못된 키)는 그 키를 1시간 건너뛴다. 모든 키×모델이 건너뛰는 중이면 일시적인 이유(503·응답 없음·시간 초과)로 건너뛰던 것은 평소처럼 다시 부른다(429·키 오류는 계속 건너뜀). 429·키 오류면 같은 모델을 다음 키로 바로 다시 부른다. 생각 단계를 지원하지 않는 모델은 낮춰서 다시 보낸다), `model_status.ts`(키×모델별 건너뛰기와 오늘 요청 수·토큰 수를 테이블 `gemini_model_status`에 두어 모든 인스턴스가 함께 본다. `key_name`/`model`의 `*`는 "모든 키/모든 모델". 사용량 더하기는 DB 함수 `gemini_record_usage()`. service role로만 접근), `http.ts`(응답, 사용자 확인), `sound_pick.ts`(describe-scene의 음원 선택), `sound_tags.ts`.
-- 기존 `describe-scene`은 대신 묘사용으로 남긴다. 요청 본문의 선택 `detail`이 `"brief"`면 1~2문장으로 묘사한다. 현재 `describe-scene`은 `{ description, model }`을 돌려준다. `user_settings.sound_mode`가 `ambient`/`music`이면 `soundMode`, `tags`(`SOUND_TAGS` 값), `sound`도 함께 돌려준다. `sound`는 `{ id, title, mode, url(1시간 signed URL), loopable, tags }` 형태이고, 고르지 못하면 `null`이다. 앱(`SceneDescriber`)은 아직 이 값들을 로그로만 남긴다.
+- 기존 `describe-scene`은 대신 묘사용으로 남긴다. 요청 본문의 선택 `detail`이 `"brief"`면 1~2문장(60자 이내), 아니면 3~4문장(120~150자)으로 묘사하고, 190자를 넘으면 문장 끝에서 자른다. 현재 `describe-scene`은 `{ description, model }`을 돌려준다. `user_settings.sound_mode`가 `ambient`/`music`이면 `soundMode`, `tags`(`SOUND_TAGS` 값), `sound`도 함께 돌려준다. `sound`는 `{ id, title, mode, url(1시간 signed URL), loopable, tags }` 형태이고, 고르지 못하면 `null`이다. 앱(`SceneDescriber`)은 아직 이 값들을 로그로만 남긴다.
 - **개인화 메모리**(`seenario-agent/memory.ts`, `memory_tools.ts`, `_shared/embedding.ts`): 사진은 저장하지 않고 글만 `memories`에 저장한다.
-  - describe는 묘사와 같은 호출에서 `scene_summary`/`place_type`/`mood`를 받아 방문(`kind='visit'`)으로 백그라운드 저장한다(`EdgeRuntime.waitUntil`, 30분 안에 비슷도 0.9 이상인 방문이 있거나 사진 검사가 `blurry`면 건너뜀. `place_type`은 영문 소문자 한 단어로 정리). 사진 검사가 `blurry`면 기억을 잇는 질문 대신 다시 찍기 안내("사진이 흔들리거나 어두워서 잘 안 보였어요. 폰을 앞으로 든 채 잠깐 멈추고, 화면을 길게 눌러 다시 묘사해 보세요.", `prompts.ts` `RETAKE_NOTE`)를 `speech` 끝에 붙인다(`description`에는 넣지 않음). `detail`이 `full`이고 최근 agent 말 2개가 질문이 아니고 4초 이상 남았으면, 장면 요약과 비슷한 지난 기억(비슷도 0.75 이상, 30분 안의 방문 제외)과 프로필로 "기억을 잇는 질문" 1문장을 만들어 묘사 뒤에 붙인다(기억이 없으면 취향 질문). 실패하면 묘사만 보낸다.
+  - describe는 묘사와 같은 호출에서 `scene_summary`/`place_type`/`mood`를 받아 방문(`kind='visit'`)으로 백그라운드 저장한다(`EdgeRuntime.waitUntil`, 30분 안에 비슷도 0.9 이상인 방문이 있거나 사진 검사가 `blurry`면 건너뜀. `place_type`은 영문 소문자 한 단어로 정리). 사진 검사가 `blurry`면 기억을 잇는 질문 대신 다시 찍기 안내("사진이 흔들렸거나 어두워요. 폰을 멈추고 화면을 길게 눌러 다시 해 보세요.", `prompts.ts` `RETAKE_NOTE`)를 `speech` 끝에 붙인다(`description`에는 넣지 않음). `detail`이 `full`이고 최근 agent 말 2개가 질문이 아니고 4초 이상 남았으면, 장면 요약과 비슷한 지난 기억(비슷도 0.75 이상, 30분 안의 방문 제외)과 프로필로 "기억을 잇는 질문" 1문장(35자 안팎)을 만들어 묘사 뒤에 붙인다(기억이 없으면 취향 질문). 실패하면 묘사만 보낸다.
+  - 화면 글 상자 한도(`_shared/text_length.ts` `SCREEN_MAX_CHARS` 190자, 한 줄 약 14자): AI는 글자 수를 정확히 지키지 못해서 서버가 한 번 더 맞춘다. 묘사가 넘으면 마지막 문장 끝에서 자르고(흐린 사진이면 다시 찍기 안내 자리를 남김, `fitDescription`), 묘사+질문이 넘으면 질문을 뺀다(`describeSpeech`). 엽서 글(`description`)도 잘린 묘사다. 잘리면 로그에 길이만 남긴다.
   - speech는 첫 라운드 전에 프로필과 사용자 말과 비슷한 기억을 찾아 system 프롬프트에 넣고(최대 1.5초), 기억 도구 `remember`(이야기 `kind='story'` 저장)/`update_profile`(프로필 전체 고쳐 쓰기)을 소리 모드와 상관없이 항상 준다.
   - 임베딩은 Gemini `embedContent`(secret `GEMINI_EMBED_MODEL`, 기본 `gemini-embedding-001`) 768차원, 키는 `gemini.ts`와 같은 secret을 쓴다. 실패하면 기억 없이 진행한다. 로그에 기억 글은 남기지 않는다.
 
@@ -160,7 +161,7 @@ Personal memory (incremental SQL `supabase/sql/20261204_memory_vector.sql`): pgv
 }
 ```
 
-- `detail`은 묘사 길이다. 기본 모드면 `brief`(1~2문장), 감성·환경음·배경음 모드면 `full`(3~4문장). describe에만 쓰인다.
+- `detail`은 묘사 길이다. 기본 모드면 `brief`(1~2문장, 60자 안팎), 감성·환경음·배경음 모드면 `full`(3~4문장, 120~150자). 묘사+질문·안내는 190자를 넘지 않는다. describe에만 쓰인다.
 - `current_sound_id`: 앱이 지금 틀고 있는(받는 중 포함) 곡의 `sound_id`. 없으면 필드를 뺀다. describe에서 이 곡이 새 장면에도 어울리면 서버가 그대로 고른다(같은 곡이 오면 앱은 다시 시작하지 않음). speech·sound는 쓰지 않는다.
 - `previous_image`: watch에서 비교할 아까 사진. 첫 요청(기준 장면)에는 없다. 다른 요청에서는 무시한다.
 - 소리 모드는 사용자가 말로 고르며 기본값은 `off`다. 에이전트는 고른 모드 안에서만 음원을 고른다.
