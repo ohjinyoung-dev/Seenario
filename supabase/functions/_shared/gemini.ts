@@ -10,6 +10,7 @@
 //   건너뛰기와 오늘 사용량은 model_status.ts가 테이블 gemini_model_status에 두어 모든 인스턴스가 함께 본다.
 // - 모델이 요청한 생각 단계(thinkingLevel)를 지원하지 않으면(400) 같은 모델에 low → 생각 설정 없음 순으로 다시 보낸다.
 //   생각 단계 기억은 함수 인스턴스 메모리에만 있다(인스턴스가 새로 뜨면 처음부터 다시 배운다).
+//   이미 알고 있는 모델은 KNOWN_THINKING에 적어 두어 처음부터 그 단계로 보낸다.
 
 import { loadStatus, type ModelPlan, planAttempts, recordOutcome, skipRuleFor, SLOW_MS } from "./model_status.ts";
 
@@ -63,10 +64,15 @@ const HEDGE_DELAY_MS = 2_500; // 이 시간 안에 답이 없으면 다음 모�
 const ATTEMPT_TIMEOUT_MS = 20_000; // 시도 하나의 최대 대기 시간
 
 /** 요청한 생각 단계를 그대로 쓸지, low로 낮출지, 생각 설정을 뺄지. */
-type ThinkingMode = "as_is" | "low" | "none";
+export type ThinkingMode = "as_is" | "low" | "none";
 const NEXT_THINKING: Record<ThinkingMode, ThinkingMode | null> = { as_is: "low", low: "none", none: null };
+/**
+ * 처음부터 알고 있는 모델별 생각 단계. 인스턴스가 새로 뜰 때마다 400을 다시 받지 않게 미리 넣어 둔다.
+ * - gemini-3.8-flash: minimal을 받지 않는다(400). low는 된다(2026-12-14 함수 로그 "as_is → low" 9번, low에서 더 내려간 적 없음).
+ */
+export const KNOWN_THINKING: Readonly<Record<string, ThinkingMode>> = { "gemini-3.8-flash": "low" };
 /** 모델별로 통했던 생각 단계(as_is가 안 됐던 모델만 기록). */
-const thinkingModeOf = new Map<string, ThinkingMode>();
+const thinkingModeOf = new Map<string, ThinkingMode>(Object.entries(KNOWN_THINKING));
 
 export type Attempt = { model: string; key: string; status: number | "timeout" | "aborted"; ms: number };
 export type GeminiResult = { model: string; key: string; data: any | null; attempts: Attempt[] };
@@ -83,7 +89,7 @@ export type CallOptions = {
   preferModel?: string;
 };
 
-function withThinking(body: GeminiBody, mode: ThinkingMode): string {
+export function withThinking(body: GeminiBody, mode: ThinkingMode): string {
   const config = body.generationConfig;
   if (mode === "as_is" || !config?.thinkingConfig) return JSON.stringify(body);
   const { thinkingConfig, ...rest } = config;
